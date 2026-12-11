@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: M2H45PF48T
 packages:
@@ -40,9 +40,11 @@ targets:
         # the sensor's own orientation: recordings need no rotation, so regions match the preview
         UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeRight]
         UIFileSharingEnabled: true
+        ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nchez.fpvtimer.latency
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1"   # iPhone: the camera at 240 fps, landscape
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon  # App/Assets.xcassets, drawn by scripts/make-icon.swift
         CODE_SIGN_STYLE: Automatic

@@ -50,7 +50,7 @@ struct ResultsScreen: View {
         }
         .fixedSize(horizontal: false, vertical: true)
 
-        FlashCloseUp(series: series, pair: r.pairs[i], index: i, count: r.pairs.count, selected: $selected)
+        FlashCloseUp(series: series, times: r.times, pair: r.pairs[i], index: i, count: r.pairs.count, selected: $selected)
         FlashSpread(report: r)
         flashList(r, selected: i)
         Text(footer(r)).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)

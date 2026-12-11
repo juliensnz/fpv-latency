@@ -58,6 +58,8 @@ public struct LatencyReport: Sendable {
     public let sourceDelta: Double
     public let displayDelta: Double
     public let maxLatency: Double
+    /// Each frame's time, regularized (see `LatencyAnalyzer.regularized`): what every figure is computed from.
+    public let times: [Double]
     public var first: LatencySummary? { LatencySummary(pairs.map(\.firstMs)) }
     public var average: LatencySummary? { LatencySummary(pairs.map(\.averageMs)) }
     public var full: LatencySummary? { LatencySummary(pairs.map(\.fullMs)) }
@@ -70,7 +72,7 @@ public struct LatencyReport: Sendable {
 public enum LatencyAnalyzer {
     public static func analyze(_ series: BrightnessSeries, settings: AnalysisSettings = AnalysisSettings()) -> LatencyReport {
         let n = series.count
-        let t = Array(series.times.prefix(n))
+        let t = regularized(Array(series.times.prefix(n)))
         let src = Array(series.source.prefix(n)), disp = Array(series.display.prefix(n))
         let srcDelta = settings.minDelta ?? Transitions.autoDelta(src)
         let dispDelta = settings.minDelta ?? Transitions.autoDelta(disp)
@@ -98,7 +100,19 @@ public enum LatencyAnalyzer {
         }
         pairs.sort { $0.source.anchor < $1.source.anchor }
         return LatencyReport(pairs: pairs, sourceEdges: srcEdges, displayEdges: dispEdges, unmatchedSource: unmatched,
-                             fps: series.fps, sourceDelta: srcDelta, displayDelta: dispDelta, maxLatency: maxLatency)
+                             fps: series.fps, sourceDelta: srcDelta, displayDelta: dispDelta, maxLatency: maxLatency, times: t)
+    }
+
+    /// A .mov's timescale often can't hold the frame interval (1/240 s in 1/600 s ticks), so timestamps come rounded,
+    /// up to a tick off. When no frame was dropped (every interval within half of the median), the frames are evenly
+    /// spaced: use the mean interval instead. Otherwise keep the timestamps, gaps and all.
+    static func regularized(_ t: [Double]) -> [Double] {
+        guard t.count > 2, let first = t.first, let last = t.last, last > first else { return t }
+        let steps = zip(t, t.dropFirst()).map { $1 - $0 }
+        let m = median(steps)
+        guard m > 0, steps.allSatisfy({ abs($0 - m) <= 0.5 * m }) else { return t }
+        let mean = (last - first) / Double(t.count - 1)
+        return t.indices.map { first + Double($0) * mean }
     }
 
     /// Both ends measured from the source's first light, so the full figure is never below the first one. An edge

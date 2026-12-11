@@ -37,7 +37,13 @@ leave their old level), **full frame** (first frame at the new level) and their 
 Recordings are in the app's Documents (Files app › On My iPhone › FPV Latency), with the regions and the brightness
 read beside each one. English only for now.
 
-The web flasher is `docs/index.html`, served by GitHub Pages from the `docs/` folder.
+The web flasher is `docs/index.html` and the privacy page `docs/privacy.html`, served by GitHub Pages from `docs/`.
+
+## App Store
+`fastlane archive` signs the App Store build, `fastlane upload` sends it to TestFlight (`fastlane beta`: both), `fastlane
+metadata` uploads the listing (`store/metadata`) and screenshots (`store/screenshots`, 6.9" iPhone, landscape). They use an
+App Store Connect API key from `~/.appstoreconnect/overlap.env`. The screenshots show demo recordings made by
+`scripts/make-demo-video.swift`; the icon is drawn by `scripts/make-icon.swift`.
 
 ## Licence
 GNU Affero General Public License v3.0 (`LICENSE`). Part of [OverLap](https://overlapfpv.com).

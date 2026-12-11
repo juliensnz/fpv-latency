@@ -64,6 +64,16 @@ final class LatencyAnalyzerTests: XCTestCase {
         XCTAssertGreaterThan(r.unmatchedSource, 0)
     }
 
+    func testRoundedTimestampsAreRegularized() {
+        // 240 fps stored in 1/600 s ticks: intervals alternate 2 and 3 ticks
+        let t = (0...960).map { (Double($0) * 2.5).rounded(.down) / 600 }
+        let r = LatencyAnalyzer.regularized(t)
+        XCTAssertEqual(r[6] - r[1], 5.0 / 240, accuracy: 1e-9)  // raw: 12 ticks, 20.0 ms instead of 20.8
+        // a dropped frame keeps the real timestamps
+        let gap = [0, 1, 2, 4, 5].map { Double($0) / 240 }
+        XCTAssertEqual(LatencyAnalyzer.regularized(gap), gap)
+    }
+
     func testTransitionRunsCollapseToSteepestStep() {
         let x: [Double] = [0, 0, 10, 40, 50, 50, 50, 20, 0, 0]
         XCTAssertEqual(Transitions.detect(x, delta: 10, polarity: .rising), [3])

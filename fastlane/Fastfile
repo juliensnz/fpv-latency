@@ -1,0 +1,57 @@
+# App Store Connect automation for FPV Latency. Run from latency/: `fastlane <lane>`.
+# Credentials: ~/.appstoreconnect/overlap.env (the OverLap API key, shared). Nothing secret is in the repository.
+require "dotenv"
+Dotenv.load(File.expand_path("~/.appstoreconnect/overlap.env"))
+
+BUNDLE_ID = "fr.nchez.fpvtimer.latency"
+default_platform(:ios)
+
+platform :ios do
+  before_all do
+    app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: File.expand_path(ENV.fetch("ASC_KEY_PATH")),
+      in_house: false
+    )
+  end
+
+  desc "Read-only: are the bundle id and the app record there?"
+  lane :auth do
+    bid = Spaceship::ConnectAPI::BundleId.find(BUNDLE_ID)
+    UI.message("Bundle id #{BUNDLE_ID}: #{bid ? 'registered' : 'not registered'}")
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    UI.message(app ? "App record: #{app.name} (#{app.id})" : "No app record for #{BUNDLE_ID} yet")
+  end
+
+  desc "Register the bundle id (an API key can do that; it can't create the app record)"
+  lane :register do
+    next UI.success("already registered") if Spaceship::ConnectAPI::BundleId.find(BUNDLE_ID)
+    Spaceship::ConnectAPI::BundleId.create(name: "FPV Latency", identifier: BUNDLE_ID, platform: "IOS")
+    UI.success("registered #{BUNDLE_ID}")
+  end
+
+  desc "Archive and sign the App Store build (build/release/FPVLatency.ipa); build number: UTC date and time"
+  lane :archive do
+    sh("cd .. && xcodegen generate --spec project.yml --quiet")
+    build_app(project: "FPVLatency.xcodeproj", scheme: "FPVLatency", export_method: "app-store",
+              output_directory: "build/release", output_name: "FPVLatency.ipa", derived_data_path: "build",
+              xcargs: "CURRENT_PROJECT_VERSION=#{Time.now.utc.strftime('%Y%m%d%H%M')}", export_xcargs: "-allowProvisioningUpdates")
+  end
+
+  desc "Upload build/release/FPVLatency.ipa to TestFlight (no review); `fastlane beta` archives first"
+  lane :upload do
+    upload_to_testflight(ipa: "build/release/FPVLatency.ipa", skip_waiting_for_build_processing: true)
+  end
+
+  lane :beta do
+    archive
+    upload
+  end
+
+  desc "Upload the listing texts (store/metadata) and screenshots (store/screenshots) to the editable version"
+  lane :metadata do
+    deliver(metadata_path: "store/metadata", screenshots_path: "store/screenshots", overwrite_screenshots: true,
+            skip_binary_upload: true, force: true, submit_for_review: false, precheck_include_in_app_purchases: false)
+  end
+end

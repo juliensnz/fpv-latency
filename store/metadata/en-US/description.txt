@@ -1,0 +1,19 @@
+How late are your goggles? FPV Latency measures the glass-to-glass delay of your FPV video link: from the moment light hits your camera to the moment it shows in your goggles.
+
+HOW IT WORKS
+1. Point your FPV camera at a flashing screen: the app's Flasher on a second phone, the web flasher on any screen, a monitor or an LED.
+2. Film the flash and your goggles side by side with your iPhone. The app picks the camera's highest frame rate (240 fps on recent iPhones) and locks exposure, focus and white balance, so the picture never changes on its own.
+3. Frame the flashing screen and one goggle screen, then tap Measure.
+
+WHAT YOU GET
+• The average latency, plus first light (when the goggles start to change) and full frame (when they have fully changed), all timed from the source's first light.
+• Every flash on its own, frame by frame, with a chart to check it.
+• The spread of all flashes, and warnings on doubtful ones: noisy, drifting or slow.
+• Timing from each frame's own timestamp: at 240 fps every figure is good to about 4 ms.
+
+Compare analog and digital systems, VTX settings, goggle modes or recording on and off, with numbers you measured yourself.
+
+CREDITS
+The method comes from Joshua Bardwell's fpv-latency-tool, a desktop app that analyses slow-motion video. FPV Latency reimplements it on the iPhone and adds the capture. Thank you, Joshua.
+
+FPV Latency is free and open source (GNU AGPL v3), from the makers of OverLap, the FPV lap timer. It collects no data: your recordings stay on your phone.

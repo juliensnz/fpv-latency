@@ -6,6 +6,7 @@ import SwiftUI
 /// source's first light, with the goggles' first light and full frame marked.
 struct FlashCloseUp: View {
     let series: BrightnessSeries
+    let times: [Double]
     let pair: LatencyPair
     let index: Int
     let count: Int
@@ -35,11 +36,12 @@ struct FlashCloseUp: View {
                 RuleMark(x: .value("ms", pair.fullMs)).foregroundStyle(Theme.goggles)
                 ForEach(lo...hi, id: \.self) { i in
                     LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.source[i], pair.source)), series: .value("Region", "Source"))
-                        .foregroundStyle(Theme.source).interpolationMethod(.stepStart).lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .foregroundStyle(Theme.source).interpolationMethod(.stepEnd).lineStyle(StrokeStyle(lineWidth: 2.5))
                     LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.display[i], pair.display)), series: .value("Region", "Goggles"))
-                        .foregroundStyle(Theme.goggles).interpolationMethod(.stepStart).lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .foregroundStyle(Theme.goggles).interpolationMethod(.stepEnd).lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
+            .chartXScale(domain: ms(lo)...ms(hi))
             .chartYScale(domain: -0.1...1.55)
             .chartYAxis(.hidden)
             .chartXAxis { AxisMarks { AxisValueLabel().font(.caption2) } }
@@ -57,7 +59,7 @@ struct FlashCloseUp: View {
         .card()
     }
 
-    private func ms(_ i: Int) -> Double { (series.times[i] - series.times[pair.source.first]) * 1000 }
+    private func ms(_ i: Int) -> Double { (times[i] - times[pair.source.first]) * 1000 }
     private func norm(_ v: Double, _ e: LatencyCore.Edge) -> Double {
         let lo = min(e.baseline, e.plateau), hi = max(e.baseline, e.plateau)
         return hi > lo ? (v - lo) / (hi - lo) : 0

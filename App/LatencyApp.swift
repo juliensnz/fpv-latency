@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var recordings: [(url: URL, summary: RecordingSummary)] = []
     @State private var capturing = false
     @State private var flashing = false
+    @State private var about = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -40,17 +41,27 @@ struct HomeView: View {
             CaptureView { url in reload(); path = [.regions(url)] }
         }
         .fullScreenCover(isPresented: $flashing) { FlasherView() }
+        .sheet(isPresented: $about) { AboutSheet() }
     }
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MonoLabel("FPV Latency")
+            HStack {
+                MonoLabel("FPV Latency")
+                Spacer()
+                Button { about = true } label: { Image(systemName: "info.circle").font(.system(size: 17)).frame(width: 44, height: 28) }
+                    .accessibilityLabel("About and credits")
+            }
             Text("How late are your goggles?").font(.system(size: 28, weight: .bold)).tracking(-0.3)
             VStack(alignment: .leading, spacing: 8) {
                 step(1, "Point the FPV camera at a flashing screen.")
                 step(2, "Film the flash and the goggles side by side.")
                 step(3, "Frame both, then measure.")
             }
+            Button { about = true } label: {
+                Text("Method by Joshua Bardwell's fpv-latency-tool").font(.caption).foregroundStyle(.secondary).underline()
+            }
+            .buttonStyle(.plain)
             Spacer(minLength: 12)
             Button { capturing = true } label: {
                 HStack(spacing: 8) {
