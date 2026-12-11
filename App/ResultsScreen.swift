@@ -1,0 +1,136 @@
+import LatencyCore
+import SwiftUI
+
+/// The figures (average, first light, full frame), one flash close up, the spread, and every flash.
+struct ResultsScreen: View {
+    let url: URL
+    @State private var data: (series: BrightnessSeries, report: LatencyReport)?
+    @State private var selected = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let data {
+                    if data.report.pairs.isEmpty { empty } else { content(data.series, data.report) }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .padding(.horizontal, 4).padding(.top, 6).padding(.bottom, 28)
+        }
+        .background(Theme.screen)
+        .navigationTitle(Recordings.title(url))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ShareLink(item: url) }
+        .task {
+            guard let regions = Recordings.regions(for: url), let series = Recordings.series(for: url, regions: regions) else { return }
+            data = (series, LatencyAnalyzer.analyze(series))
+        }
+    }
+
+    private var empty: some View {
+        Label("No matching flashes found. Check the regions sit on the flashing areas, and that the flashes are hard black/white steps.",
+              systemImage: "exclamationmark.triangle")
+            .foregroundStyle(Theme.warningText).padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
+    }
+
+    @ViewBuilder private func content(_ series: BrightnessSeries, _ r: LatencyReport) -> some View {
+        let i = min(selected, r.pairs.count - 1)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                MonoLabel("Average latency")
+                (Text(Theme.ms(r.average?.mean ?? 0)) + Text(" ms").font(.system(size: 22, weight: .bold)).tracking(0))
+                    .font(.system(size: 44, weight: .bold)).tracking(-1).monospacedDigit()
+                Text("Median \(Theme.ms(r.average?.median ?? 0)) ms · \(r.pairs.count) flashes · ±\(Theme.ms(r.frameMs)) ms at \(Int(r.fps.rounded())) fps")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .tile()
+            figure("First light", r.first, caption: "Goggles start to change")
+            figure("Full frame", r.full, caption: "Goggles fully changed")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+
+        FlashCloseUp(series: series, pair: r.pairs[i], index: i, count: r.pairs.count, selected: $selected)
+        FlashSpread(report: r)
+        flashList(r, selected: i)
+        Text(footer(r)).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+    }
+
+    private func figure(_ title: String, _ s: LatencySummary?, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MonoLabel(title)
+            (Text(Theme.ms(s?.mean ?? 0)) + Text(" ms").font(.system(size: 17, weight: .bold)))
+                .font(.system(size: 28, weight: .bold)).monospacedDigit()
+            Text("\(Theme.ms(s?.min ?? 0)) – \(Theme.ms(s?.max ?? 0)) ms").font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            Text(caption).font(.caption).foregroundStyle(.secondary)
+        }
+        .tile()
+        .frame(width: 200)
+    }
+
+    private func flashList(_ r: LatencyReport, selected: Int) -> some View {
+        let columns = [GridItem(.fixed(44), alignment: .leading), GridItem(.fixed(70), alignment: .leading),
+                       GridItem(.flexible(), alignment: .leading), GridItem(.fixed(110), alignment: .trailing),
+                       GridItem(.fixed(110), alignment: .trailing), GridItem(.fixed(110), alignment: .trailing)]
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("#").frame(width: 44, alignment: .leading)
+                Spacer()
+                Text("FIRST").frame(width: 110, alignment: .trailing)
+                Text("AVERAGE").frame(width: 110, alignment: .trailing)
+                Text("FULL").frame(width: 110, alignment: .trailing)
+            }
+            .font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1.6).foregroundStyle(.secondary)
+            .padding(.horizontal, 18).padding(.bottom, 8)
+            ForEach(Array(r.pairs.enumerated()), id: \.offset) { n, p in
+                Button { self.selected = n } label: {
+                    LazyVGrid(columns: columns, spacing: 0) {
+                        Text("\(n + 1)").foregroundStyle(.secondary)
+                        p.polarity == .rising ? Tag(text: "On", fill: .primary, ink: Color(.systemBackground)) : Tag(text: "Off")
+                        Text(flagText(p)).font(.footnote).foregroundStyle(Theme.warningText)
+                        Text(Theme.ms(p.firstMs))
+                        Text(Theme.ms(p.averageMs)).fontWeight(.semibold)
+                        Text(Theme.ms(p.fullMs))
+                    }
+                    .font(.system(size: 15)).monospacedDigit()
+                    .frame(height: 34).padding(.horizontal, 18)
+                    .background(n == selected ? Theme.fill : .clear)
+                    .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 12).padding(.bottom, 4)
+        .card()
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func flagText(_ p: LatencyPair) -> String {
+        let w = Set(p.source.warnings + p.display.warnings)
+        if w.contains(.unsteadyLevel) { return "Level drifted" }
+        if w.contains(.lowSNR) { return "Noisy" }
+        if w.contains(.slowRamp) { return "Slow change" }
+        if w.contains(.ambiguous) { return "Flickers" }
+        if w.contains(.uncharacterized) { return "Too close" }
+        return ""
+    }
+
+    private func footer(_ r: LatencyReport) -> String {
+        var s = "Both figures start at the source's first light. "
+        s += r.unmatchedSource == 0 ? "Every source flash found a match on the goggles." :
+            "\(r.unmatchedSource) source flash\(r.unmatchedSource == 1 ? "" : "es") had no match on the goggles."
+        if r.flaggedPairs > 0 {
+            s += r.flaggedPairs == 1 ? " One flash is flagged: check it on the chart." : " \(r.flaggedPairs) flashes are flagged: check them on the chart."
+        }
+        return s
+    }
+}
+
+private extension View {
+    func tile() -> some View {
+        padding(.horizontal, 18).padding(.vertical, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .card()
+    }
+}

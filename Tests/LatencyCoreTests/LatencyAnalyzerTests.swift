@@ -1,0 +1,73 @@
+import XCTest
+@testable import LatencyCore
+
+final class LatencyAnalyzerTests: XCTestCase {
+    /// Deterministic noise.
+    struct Noise {
+        var state: UInt64 = 0x9E3779B97F4A7C15
+        mutating func next(_ amplitude: Double) -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return (Double(state >> 11) / Double(1 << 53) - 0.5) * 2 * amplitude
+        }
+    }
+
+    /// A square wave of `period` frames, each edge a linear ramp over `ramp` frames starting at `delay` after the nominal edge.
+    static func wave(frames: Int, period: Int, delay: Int, ramp: Int, low: Double, high: Double, noise: Double, seed: UInt64) -> [Double] {
+        var n = Noise(state: seed)
+        return (0..<frames).map { i in
+            let k = i - delay
+            let phase = ((k % period) + period) % period
+            let half = period / 2
+            let level: Double
+            if phase < half { level = phase < ramp ? Double(phase + 1) / Double(ramp + 1) : 1 } // rising part
+            else { let p = phase - half; level = p < ramp ? 1 - Double(p + 1) / Double(ramp + 1) : 0 }
+            return low + (high - low) * (k < 0 ? 0 : level) + n.next(noise)
+        }
+    }
+
+    func testDelayedDisplayWithRamp() {
+        let fps = 240.0, frames = 2400, period = 240
+        let src = Self.wave(frames: frames, period: period, delay: 30, ramp: 0, low: 20, high: 220, noise: 2, seed: 1)
+        // display: 7 frames late, 3-frame ramp, dimmer and noisier
+        let disp = Self.wave(frames: frames, period: period, delay: 37, ramp: 3, low: 40, high: 140, noise: 3, seed: 2)
+        let series = BrightnessSeries(times: (0..<frames).map { Double($0) / fps }, source: src, display: disp)
+        let r = LatencyAnalyzer.analyze(series)
+        XCTAssertEqual(r.fps, fps, accuracy: 0.01)
+        XCTAssertEqual(r.pairs(.rising).count, 10)
+        XCTAssertEqual(r.pairs(.falling).count, 10)
+        XCTAssertEqual(r.unmatchedSource, 0)
+        let frame = 1000 / fps
+        for p in r.pairs {
+            // first light one frame into the ramp (7 late), full level at its top (7 + 3)
+            XCTAssertEqual(p.firstMs, 7 * frame, accuracy: 0.01, "\(p)")
+            XCTAssertEqual(p.fullMs, 10 * frame, accuracy: 0.01, "\(p)")
+        }
+        XCTAssertEqual(r.average!.median, 8.5 * frame, accuracy: 0.01)
+    }
+
+    func testSameFrameIsZero() {
+        let src = Self.wave(frames: 600, period: 120, delay: 10, ramp: 0, low: 0, high: 200, noise: 1, seed: 3)
+        let series = BrightnessSeries(times: (0..<600).map { Double($0) / 120 }, source: src, display: src)
+        let r = LatencyAnalyzer.analyze(series)
+        XCTAssertFalse(r.pairs.isEmpty)
+        XCTAssertTrue(r.pairs.allSatisfy { $0.firstMs == 0 && $0.fullMs == 0 })
+    }
+
+    func testMaxLatencyRejectsFarMatches() {
+        // display lags by more than half a period: every source edge is left unmatched rather than paired with the wrong one
+        let src = Self.wave(frames: 1200, period: 120, delay: 10, ramp: 0, low: 0, high: 200, noise: 1, seed: 4)
+        let disp = Self.wave(frames: 1200, period: 120, delay: 80, ramp: 0, low: 0, high: 200, noise: 1, seed: 5)
+        let r = LatencyAnalyzer.analyze(BrightnessSeries(times: (0..<1200).map { Double($0) / 240 }, source: src, display: disp))
+        XCTAssertEqual(r.maxLatency, 0.25, accuracy: 0.001)
+        // 70 frames late with a 60-frame limit: every same-polarity match is rejected
+        XCTAssertTrue(r.pairs.isEmpty)
+        XCTAssertGreaterThan(r.unmatchedSource, 0)
+    }
+
+    func testTransitionRunsCollapseToSteepestStep() {
+        let x: [Double] = [0, 0, 10, 40, 50, 50, 50, 20, 0, 0]
+        XCTAssertEqual(Transitions.detect(x, delta: 10, polarity: .rising), [3])
+        XCTAssertEqual(Transitions.detect(x, delta: 10, polarity: .falling), [7])
+        XCTAssertEqual(Transitions.spaced([1, 2, 5, 9], minSpacing: 3), [1, 5, 9])
+    }
+}

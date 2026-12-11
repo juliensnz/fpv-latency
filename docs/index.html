@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>FPV Latency flasher</title>
+<meta name="description" content="A hard black/white flash for measuring FPV video latency with the FPV Latency app.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; cursor: pointer; }
+  #flash { position: fixed; inset: 0; background: #fff; }
+  #bar { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left));
+         display: flex; align-items: center; gap: 10px; transition: opacity .4s; }
+  #bar.hidden { opacity: 0; pointer-events: none; }
+  .k { font: 600 11px/1 ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; letter-spacing: 1.6px; text-transform: uppercase;
+       color: #8e8e93; background: rgba(118,118,128,.24); padding: 8px 12px; border-radius: 999px; }
+  #intro { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #f2f2f7; color: #000; padding: 24px; box-sizing: border-box; }
+  #intro div { max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
+  #intro h1 { margin: 0; font-size: 28px; line-height: 32px; letter-spacing: -.3px; }
+  #intro p { margin: 0; font-size: 15px; line-height: 21px; color: rgba(60,60,67,.85); }
+  #intro .k { align-self: flex-start; background: none; padding: 0; color: rgba(60,60,67,.75); }
+  #intro button { margin-top: 8px; height: 50px; border: 0; border-radius: 999px; background: #000; color: #fff; font: 600 17px -apple-system, system-ui, sans-serif; cursor: pointer; }
+  @media (prefers-color-scheme: dark) {
+    #intro { background: #000; color: #fff; }
+    #intro p { color: rgba(235,235,245,.7); }
+    #intro .k { color: rgba(235,235,245,.6); }
+    #intro button { background: #fff; color: #000; }
+  }
+</style>
+</head>
+<body>
+<div id="flash"></div>
+<div id="bar" class="hidden"><span class="k" id="period">Every 1 s · tap to change</span></div>
+<section id="intro">
+  <div>
+    <span class="k">FPV Latency · flasher</span>
+    <h1>Point the FPV camera at this screen</h1>
+    <p>It flashes black and white, once a second. Film it and your goggles side by side with the FPV Latency app, at full brightness. Tap to change the period: 1, 0.5 or 2 seconds.</p>
+    <button id="start" type="button">Start flashing</button>
+  </div>
+</section>
+<script>
+  const periods = [1, 0.5, 2];
+  let i = 0, t0 = 0, white = null, lock = null, hideTimer = 0, running = false;
+  const flash = document.getElementById('flash'), bar = document.getElementById('bar'), label = document.getElementById('period');
+
+  function frame(now) {
+    const p = periods[i] * 1000;
+    const w = ((now - t0) % p) < p / 2;
+    if (w !== white) { white = w; flash.style.background = w ? '#fff' : '#000'; }
+    requestAnimationFrame(frame);
+  }
+  function showBar() {
+    label.textContent = 'Every ' + periods[i] + ' s · tap to change';
+    bar.classList.remove('hidden');
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => bar.classList.add('hidden'), 2500);
+  }
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
+
+  document.getElementById('start').addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('intro').remove();
+    const el = document.documentElement;
+    try { (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); } catch (err) {}
+    keepAwake();
+    running = true; t0 = performance.now();
+    requestAnimationFrame(frame);
+    showBar();
+  });
+  document.body.addEventListener('click', () => {
+    if (!running) return;
+    i = (i + 1) % periods.length; t0 = performance.now();
+    showBar();
+  });
+</script>
+</body>
+</html>
