@@ -6,11 +6,11 @@ struct GuideView: View {
         ("rectangle.lefthalf.filled", "Flash a screen",
          "Send the flasher to your computer, or use a monitor or an LED. Aim the FPV camera at it."),
         ("visionpro", "Goggles beside it",
-         "Put the goggles next to the flash, side by side, not stacked, both facing your iPhone."),
+         "Put the goggles near the flash, both facing your iPhone. Side by side, at the same height, is best."),
         ("record.circle", "Record 10+ flashes",
          "iPhone on a stand, in landscape. Wait for the lock, then record about 15 seconds."),
         ("viewfinder", "Frame and measure",
-         "Draw a box on the flash and one on a goggle screen, then tap Measure."),
+         "Tap the flash, then one goggle screen, to place a square on each. Then tap Measure."),
     ]
 
     var body: some View {

@@ -6,6 +6,8 @@ struct ResultsScreen: View {
     let url: URL
     @State private var data: (series: BrightnessSeries, report: LatencyReport)?
     @State private var selected = 0
+    @State private var regions = Regions()
+    @State private var exportFiles: [URL] = []
 
     var body: some View {
         ScrollView {
@@ -21,10 +23,17 @@ struct ResultsScreen: View {
         .background(Theme.screen)
         .navigationTitle(Recordings.title(url))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ShareLink(item: url) }
+        .toolbar {
+            if exportFiles.isEmpty { ShareLink(item: url) } else {
+                ShareLink(items: exportFiles) { Label("Export video and data", systemImage: "square.and.arrow.up") }
+            }
+        }
         .task {
             guard let regions = Recordings.regions(for: url), let series = Recordings.series(for: url, regions: regions) else { return }
-            data = (series, LatencyAnalyzer.analyze(series))
+            let report = LatencyAnalyzer.analyze(series)
+            self.regions = regions
+            data = (series, report)
+            exportFiles = await DebugExport.files(video: url, regions: regions, series: series, report: report)
         }
     }
 
@@ -120,10 +129,25 @@ struct ResultsScreen: View {
         var s = "Both figures start at the source's first light. "
         s += r.unmatchedSource == 0 ? "Every source flash found a match on the goggles." :
             "\(r.unmatchedSource) source flash\(r.unmatchedSource == 1 ? "" : "es") had no match on the goggles."
+        if let skew = skew(r) {
+            s += " The goggles sit \(Int((skew.offset * 100).rounded()))% of the picture \(skew.lower ? "lower" : "higher") than the source:" +
+                " the camera reads rows top to bottom, so each figure may be up to \(Theme.ms(skew.ms)) ms \(skew.lower ? "high" : "low")."
+        }
         if r.flaggedPairs > 0 {
             s += r.flaggedPairs == 1 ? " One flash is flagged: check it on the chart." : " \(r.flaggedPairs) flashes are flagged: check them on the chart."
         }
         return s
+    }
+}
+
+extension ResultsScreen {
+    /// Rolling shutter: rows further down are read later, by at most one frame top to bottom. Only reported when the
+    /// two regions are more than a tenth of the picture apart vertically.
+    func skew(_ r: LatencyReport) -> (offset: Double, lower: Bool, ms: Double)? {
+        guard let s = regions.source, let d = regions.display else { return nil }
+        let dy = Double(d.midY - s.midY)
+        guard abs(dy) > 0.1 else { return nil }
+        return (abs(dy), dy > 0, abs(dy) * r.frameMs)
     }
 }
 

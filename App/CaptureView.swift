@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Full-screen camera, always dark: frame the flashing source on the left and the goggles on the right (not stacked:
-/// the sensor reads rows top to bottom), then record ten flashes or more.
+/// Full-screen camera, always dark: frame the flashing source and the goggles (best at the same height: the sensor
+/// reads rows top to bottom), then record ten flashes or more.
 struct CaptureView: View {
     @State private var camera = CameraController()
     @Environment(\.dismiss) private var dismiss
@@ -12,10 +12,8 @@ struct CaptureView: View {
             Color.black.ignoresSafeArea()
             HStack(spacing: 0) {
                 ZStack {
-                    // the picture is centred left of the rail, so the guide's middle is the picture's
                     CameraPreview(session: camera.session) { camera.meterThenLock(at: $0) }
                         .ignoresSafeArea(edges: [.vertical, .leading])
-                    guide.ignoresSafeArea(edges: [.vertical, .leading])
                     overlay.padding(.vertical, 16).padding(.trailing, 12)
                 }
                 rail
@@ -36,20 +34,6 @@ struct CaptureView: View {
         .alert("Camera", isPresented: .constant(camera.error != nil)) {
             Button("OK") { camera.error = nil }
         } message: { Text(camera.error ?? "") }
-    }
-
-    /// The dashed middle line: the source goes left of it, the goggles right.
-    private var guide: some View {
-        GeometryReader { geo in
-            let x = geo.size.width / 2
-            Path { p in p.move(to: CGPoint(x: x, y: 64)); p.addLine(to: CGPoint(x: x, y: geo.size.height - 64)) }
-                .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-            MonoLabel("Source", color: .white.opacity(0.7)).fixedSize()
-                .position(x: x - 40, y: 70)
-            MonoLabel("Goggles", color: .white.opacity(0.7)).fixedSize()
-                .position(x: x + 44, y: 70)
-        }
-        .allowsHitTesting(false)
     }
 
     private var overlay: some View {
@@ -73,7 +57,7 @@ struct CaptureView: View {
                 }
             }
             Spacer()
-            Text("Source on the left, goggles on the right. Tap the picture to meter again.")
+            Text("Frame the flash and the goggles, at the same height if you can. Tap the picture to meter again.")
                 .font(.footnote).foregroundStyle(.white.opacity(0.9))
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))

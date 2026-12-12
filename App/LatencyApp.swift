@@ -57,6 +57,7 @@ struct HomeView: View {
                     .accessibilityLabel("About and credits")
             }
             Text("How late are your goggles?").font(.system(size: 28, weight: .bold)).tracking(-0.3)
+                .fixedSize(horizontal: false, vertical: true).minimumScaleFactor(0.8)
             Text("Glass-to-glass latency, measured with your iPhone's camera at 240 fps.")
                 .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button { about = true } label: {

@@ -16,7 +16,7 @@ struct RegionsView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             Group {
-                if let image { RegionPicker(image: image, regions: $regions, editing: editing) }
+                if let image { RegionPicker(image: image, regions: $regions, editing: $editing) }
                 else { RoundedRectangle(cornerRadius: 18).fill(Color.black).overlay(ProgressView().tint(.white)) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -40,7 +40,7 @@ struct RegionsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            Text(editing == .source ? "Frame the flashing screen, inside its bright area." : "Frame one goggle screen, inside its bright area. Leave the bezel out.")
+            Text(editing == .source ? "Tap the middle of the flashing screen." : "Tap the middle of one goggle screen, away from its edges.")
                 .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 MonoLabel("Brightness")
