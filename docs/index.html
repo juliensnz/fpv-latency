@@ -12,6 +12,10 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; }
   body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; cursor: pointer; }
   #flash { position: fixed; inset: 0; background: #fff; }
+  /* patch mode: a square on mid-grey, so the camera's auto exposure sees a steady average */
+  body.patch #flash { inset: auto; top: 50%; left: 50%; width: 60vmin; height: 60vmin; transform: translate(-50%, -50%); }
+  body.patch { background: #808080; }
+  #mode { cursor: pointer; border: 0; color: #8e8e93; }
   #bar { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left));
          display: flex; align-items: center; gap: 10px; transition: opacity .4s; }
   #bar.hidden { opacity: 0; pointer-events: none; }
@@ -37,12 +41,12 @@
 </head>
 <body>
 <div id="flash"></div>
-<div id="bar" class="hidden"><span class="k" id="period">Every 1 s · tap to change</span></div>
+<div id="bar" class="hidden"><button class="k" id="mode" type="button">Patch · switch to full screen</button><span class="k" id="period">Every 1 s · tap to change</span></div>
 <section id="intro">
   <div>
     <span class="k">FPV Latency · flasher</span>
     <h1>Point the FPV camera at this screen</h1>
-    <p>It flashes black and white, once a second. Film it and your goggles side by side with the FPV Latency app, at full brightness. Tap to change the period: 1, 0.5 or 2 seconds.</p>
+    <p>A square flashes black and white on grey, once a second: the grey keeps the FPV camera's auto exposure steady. Film it and your goggles with the FPV Latency app, screen at full brightness. Tap to change the period (1, 0.5 or 2 seconds); a full-screen flash is one tap away.</p>
     <button id="start" type="button">Start flashing</button>
     <a class="store" id="store" href="https://apps.apple.com/app/id6846366615">Get FPV Latency on the App Store</a>
   </div>
@@ -79,6 +83,13 @@
   }
   document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
 
+  document.body.classList.add('patch');
+  document.getElementById('mode').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const patch = document.body.classList.toggle('patch');
+    e.currentTarget.textContent = patch ? 'Patch · switch to full screen' : 'Full screen · switch to patch';
+    showBar();
+  });
   document.getElementById('store').addEventListener('click', (e) => e.stopPropagation());
   document.getElementById('start').addEventListener('click', (e) => {
     e.stopPropagation();
