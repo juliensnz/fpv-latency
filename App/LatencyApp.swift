@@ -96,7 +96,7 @@ struct HomeView: View {
                 .pickerStyle(.segmented).fixedSize()
                 Spacer()
                 if tab == .recordings && !recordings.isEmpty {
-                    Text("Average latency").font(.caption).foregroundStyle(.secondary)
+                    Text("Latency").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 14).padding(.bottom, 10)

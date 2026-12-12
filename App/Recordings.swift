@@ -35,6 +35,22 @@ enum Recordings {
 
     static func regionsURL(for video: URL) -> URL { video.appendingPathExtension("regions.json") }
     static func seriesURL(for video: URL) -> URL { video.appendingPathExtension("series.json") }
+    static func cameraURL(for video: URL) -> URL { video.appendingPathExtension("camera.json") }
+
+    static func save(_ camera: CameraInfo, for video: URL) {
+        if let data = try? JSONEncoder().encode(camera) { try? data.write(to: cameraURL(for: video)) }
+    }
+
+    static func camera(for video: URL) -> CameraInfo? {
+        (try? Data(contentsOf: cameraURL(for: video))).flatMap { try? JSONDecoder().decode(CameraInfo.self, from: $0) }
+    }
+
+    /// The analysis, with the exposure the recording was made at (one frame when unknown: older recordings).
+    static func analyze(_ series: BrightnessSeries, for video: URL) -> LatencyReport {
+        var settings = AnalysisSettings()
+        settings.exposure = camera(for: video)?.exposure
+        return LatencyAnalyzer.analyze(series, settings: settings)
+    }
 
     static func regions(for video: URL) -> Regions? {
         (try? Data(contentsOf: regionsURL(for: video))).flatMap { try? JSONDecoder().decode(Regions.self, from: $0) }
@@ -58,19 +74,25 @@ enum Recordings {
     }
 
     static func delete(_ video: URL) {
-        for url in [video, regionsURL(for: video), seriesURL(for: video)] { try? FileManager.default.removeItem(at: url) }
+        for url in [video, regionsURL(for: video), seriesURL(for: video), cameraURL(for: video)] { try? FileManager.default.removeItem(at: url) }
     }
 
     /// What the home list shows for a recording.
     static func summary(_ video: URL) -> RecordingSummary {
         guard let regions = regions(for: video), let series = series(for: video, regions: regions) else { return .init(measured: nil) }
-        return .init(measured: LatencyAnalyzer.analyze(series))
+        return .init(measured: analyze(series, for: video))
     }
 
     private struct CachedSeries: Codable {
         var regions: Regions
         var series: BrightnessSeries
     }
+}
+
+/// The camera settings a recording was made with, saved beside it.
+struct CameraInfo: Codable {
+    var exposure: Double   // seconds
+    var iso: Double
 }
 
 struct RecordingSummary {
@@ -81,6 +103,6 @@ struct RecordingSummary {
         if r.flaggedPairs > 0 { parts.append("\(r.flaggedPairs) flagged") }
         return parts.joined(separator: " · ")
     }
-    var average: String { measured?.average.map { "\(Theme.ms($0.mean)) ms" } ?? "—" }
+    var average: String { measured?.headline.summary.map { "\(Theme.ms($0.mean)) ms" } ?? "—" }
     var flagged: Bool { (measured?.flaggedPairs ?? 0) > 0 }
 }

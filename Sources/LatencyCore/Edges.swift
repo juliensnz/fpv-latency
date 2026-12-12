@@ -11,8 +11,11 @@ public enum EdgeWarning: String, Sendable, Codable {
     case unsteadyLevel
     /// Too few flat frames around the edge to measure its levels: the anchor is used for both ends.
     case uncharacterized
-    /// A level sits at the video's white or black limit: a change that starts there is hidden until it leaves it.
+    /// The change starts from the video's white or black limit: its start stays hidden until it leaves that limit.
     case clipped
+    /// A small change came first, then stalled, before the main one: light reflecting off the goggles (or the room
+    /// lighting up), not their picture. First light is the start of the main change.
+    case glare
 }
 
 /// One transition, measured: the first frame that leaves the old level and the first that reaches the new one.
@@ -24,6 +27,10 @@ public struct Edge: Sendable, Equatable {
     public let baseline: Double
     public let plateau: Double
     public let warnings: [EdgeWarning]
+    /// How far the first-light frame had already moved towards the first level reached (0…1). The camera integrates
+    /// light over its exposure, so a frame part-way there saw the change start part-way through its exposure: this
+    /// is what places first light between frames.
+    public var firstFraction: Double = 1
     public var characterized: Bool { !warnings.contains(.uncharacterized) }
 }
 
@@ -121,7 +128,22 @@ enum EdgeCharacterizer {
         if let f = (first..<w.hi).first(where: { reached(x[$0], fullThreshold) }) { full = f } else { warnings.append(.slowRamp) }
         first = min(first, w.anchor)
         full = max(full, w.anchor)
-        if [baseline, plateau].contains(where: { $0 >= clipHigh || $0 <= clipLow }) { warnings.append(.clipped) }
+
+        // first light is the start of the main climb: from the first frame past half-way, walk back while each frame
+        // still moved on from the one before. A small early change that stalls (glare off the goggles, the room
+        // lighting up with the flash) is not the picture changing.
+        let half = baseline + s * amplitude / 2
+        var climbStart = first
+        if let m = (first..<w.hi).first(where: { (x[$0] - half) * s >= 0 }) {
+            let moving = max(3 * sigma, 1.0)
+            var k = m
+            while k - 2 >= w.lo, (x[k - 1] - x[k - 2]) * s > moving { k -= 1 }
+            if k > first + 1 { warnings.append(.glare) }
+            climbStart = max(first, k)
+        }
+        first = climbStart
+        // only the level the change starts from matters for first light: past the limit, its start is hidden
+        if baseline >= clipHigh || baseline <= clipLow { warnings.append(.clipped) }
 
         if sigma > 0, amplitude / sigma < snrMin { warnings.append(.lowSNR) }
         let mid = (baseline + plateau) / 2
@@ -131,7 +153,25 @@ enum EdgeCharacterizer {
         if !warnings.contains(.slowRamp), Double(full - first) > rampMaxFraction * Double(w.hi - w.lo) { warnings.append(.slowRamp) }
         if max(tiltPre, tiltPost) > max(tiltLimitFraction * amplitude, tiltSigmaK * sigma) { warnings.append(.unsteadyLevel) }
         return Edge(polarity: w.polarity, anchor: w.anchor, first: first, full: full,
-                    baseline: baseline, plateau: plateau, warnings: warnings)
+                    baseline: baseline, plateau: plateau, warnings: warnings,
+                    firstFraction: fraction(x, first: first, baseline: first > 0 ? (warnings.contains(.glare) ? x[first - 1] : baseline) : baseline,
+                                            sign: s, hi: w.hi))
+    }
+
+    /// The first-light frame's share of the first level the change reaches: the level where the climb from first
+    /// light first stalls (a screen that steps in stages stalls between them), so a sub-frame step and a staged one
+    /// are read alike.
+    static func fraction(_ x: [Double], first: Int, baseline: Double, sign s: Double, hi: Int) -> Double {
+        // climb while each step is at least a fifth of the biggest one so far
+        var k = first, biggest = (x[first] - baseline) * s
+        while k + 1 < hi {
+            let step = (x[k + 1] - x[k]) * s
+            guard step > 0, step >= 0.2 * biggest else { break }
+            biggest = max(biggest, step); k += 1
+        }
+        let reach = (x[k] - baseline) * s
+        guard reach > 0 else { return 1 }
+        return min(1, max(0, (x[first] - baseline) * s / reach))
     }
 
     /// How far a flat level drifts: its last quarter's median against its first quarter's.

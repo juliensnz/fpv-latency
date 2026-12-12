@@ -25,6 +25,9 @@ public struct AnalysisSettings: Sendable {
     /// Longest latency accepted when pairing, in seconds; nil: half the source's flash period.
     public var maxLatency: Double? = nil
     public var polarities: [Polarity] = Polarity.allCases
+    /// The camera's exposure time, seconds; nil: one frame (the app locks it so). Used to place first light within
+    /// its frame.
+    public var exposure: Double? = nil
     public init() {}
 }
 
@@ -42,10 +45,15 @@ public struct LatencyPair: Sendable {
 
 public struct LatencySummary: Sendable {
     public let count: Int, mean: Double, min: Double, max: Double, median: Double
+    /// The mean's standard error: how far it may be from the true value (one standard deviation over √n).
+    public let stdError: Double
     init?(_ v: [Double]) {
         guard !v.isEmpty else { return nil }
-        count = v.count; mean = v.reduce(0, +) / Double(v.count)
+        let m = v.reduce(0, +) / Double(v.count)
+        count = v.count; mean = m
         min = v.min()!; max = v.max()!; median = LatencyCore.median(v)
+        let variance = v.count > 1 ? v.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(v.count - 1) : 0
+        stdError = variance.squareRoot() / Double(v.count).squareRoot()
     }
 }
 
@@ -60,6 +68,8 @@ public struct LatencyReport: Sendable {
     public let maxLatency: Double
     /// Each frame's time, regularized (see `LatencyAnalyzer.regularized`): what every figure is computed from.
     public let times: [Double]
+    /// The exposure time used to place first light within its frame, seconds.
+    public let exposure: Double
     public var first: LatencySummary? { LatencySummary(pairs.map(\.firstMs)) }
     public var average: LatencySummary? { LatencySummary(pairs.map(\.averageMs)) }
     public var full: LatencySummary? { LatencySummary(pairs.map(\.fullMs)) }
@@ -68,9 +78,24 @@ public struct LatencyReport: Sendable {
     public var frameMs: Double { fps > 0 ? 1000 / fps : 0 }
     /// How long the source itself takes from first light to its full level (median): ~0 for an LED, tens of ms for
     /// many screens. The full-frame figure includes it.
+    /// When a flash's source first lit up, seconds: within its first-light frame.
+    public func sourceOnset(_ p: LatencyPair) -> Double { times[p.source.first] - p.source.firstFraction * exposure }
     public var sourceSettleMs: Double {
         let v = pairs.filter { $0.source.characterized }.map { (times[$0.source.full] - times[$0.source.first]) * 1000 }
         return v.isEmpty ? 0 : median(v)
+    }
+    /// The figure to lead with: first light, from the flashes that can be trusted. When most of one direction's
+    /// flashes are clipped (a change starting in pure white hides its start) and the other's aren't, only the other.
+    public var headline: (summary: LatencySummary?, polarity: Polarity?) {
+        func clippedShare(_ p: Polarity) -> Double {
+            let v = pairs(p)
+            return v.isEmpty ? 0 : Double(v.filter { ($0.source.warnings + $0.display.warnings).contains(.clipped) }.count) / Double(v.count)
+        }
+        for (bad, good) in [(Polarity.falling, Polarity.rising), (.rising, .falling)]
+        where clippedShare(bad) > 0.5 && clippedShare(good) <= 0.5 && pairs(good).count >= 3 {
+            return (LatencySummary(pairs(good).map(\.firstMs)), good)
+        }
+        return (first, nil)
     }
     /// Flashes whose goggle or source level sits at the video's white or black limit.
     public var clippedPairs: Int { pairs.filter { ($0.source.warnings + $0.display.warnings).contains(.clipped) }.count }
@@ -95,6 +120,7 @@ public enum LatencyAnalyzer {
         }
         let srcEdges = edges(src, srcDelta), dispEdges = edges(disp, dispDelta)
         let maxLatency = settings.maxLatency ?? autoMaxLatency(srcEdges, times: t)
+        let exposure = settings.exposure ?? (series.fps > 0 ? 1 / series.fps : 0)
 
         var pairs: [LatencyPair] = []
         var unmatched = 0
@@ -104,13 +130,13 @@ public enum LatencyAnalyzer {
             for e in s {
                 while j < d.count, d[j].first < e.first { j += 1 }  // first light: the steepest step moves around on a ramp
                 guard j < d.count, maxLatency <= 0 || t[d[j].first] - t[e.first] <= maxLatency else { unmatched += 1; continue }
-                pairs.append(pair(e, d[j], t))
+                pairs.append(pair(e, d[j], t, exposure: exposure))
                 j += 1
             }
         }
         pairs.sort { $0.source.anchor < $1.source.anchor }
         return LatencyReport(pairs: pairs, sourceEdges: srcEdges, displayEdges: dispEdges, unmatchedSource: unmatched,
-                             fps: series.fps, sourceDelta: srcDelta, displayDelta: dispDelta, maxLatency: maxLatency, times: t)
+                             fps: series.fps, sourceDelta: srcDelta, displayDelta: dispDelta, maxLatency: maxLatency, times: t, exposure: exposure)
     }
 
     /// A .mov's timescale often can't hold the frame interval (1/240 s in 1/600 s ticks), so timestamps come rounded,
@@ -128,12 +154,14 @@ public enum LatencyAnalyzer {
     /// Both ends measured from the source's first light, so the full figure is never below the first one (the
     /// original tool's definition). A slow source screen adds its own settling time to the full figure: see
     /// `LatencyReport.sourceSettleMs`. An edge that could not be characterised falls back to the anchors.
-    static func pair(_ s: Edge, _ d: Edge, _ t: [Double]) -> LatencyPair {
+    static func pair(_ s: Edge, _ d: Edge, _ t: [Double], exposure: Double) -> LatencyPair {
         guard s.characterized, d.characterized else {
             let ms = (t[d.anchor] - t[s.anchor]) * 1000
             return LatencyPair(source: s, display: d, firstMs: ms, fullMs: ms)
         }
-        return LatencyPair(source: s, display: d, firstMs: (t[d.first] - t[s.first]) * 1000, fullMs: (t[d.full] - t[s.first]) * 1000)
+        // sub-frame first light: a frame that is a fraction p of the way there saw the change for p of its exposure
+        let onsetS = t[s.first] - s.firstFraction * exposure, onsetD = t[d.first] - d.firstFraction * exposure
+        return LatencyPair(source: s, display: d, firstMs: (onsetD - onsetS) * 1000, fullMs: (t[d.full] - onsetS) * 1000)
     }
 
     /// Half the source's mean flash period (rising to rising), or 0 (no limit) with fewer than two flashes.

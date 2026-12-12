@@ -30,7 +30,7 @@ struct ResultsScreen: View {
         }
         .task {
             guard let regions = Recordings.regions(for: url), let series = Recordings.series(for: url, regions: regions) else { return }
-            let report = LatencyAnalyzer.analyze(series)
+            let report = Recordings.analyze(series, for: url)
             self.regions = regions
             data = (series, report)
             exportFiles = await DebugExport.files(video: url, regions: regions, series: series, report: report)
@@ -47,19 +47,22 @@ struct ResultsScreen: View {
         let i = min(selected, r.pairs.count - 1)
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                MonoLabel("Average latency")
-                (Text(Theme.ms(r.average?.mean ?? 0)) + Text(" ms").font(.system(size: 22, weight: .bold)).tracking(0))
+                MonoLabel("Latency · first light")
+                let h = r.headline
+                (Text(Theme.ms(h.summary?.mean ?? 0)) + Text(" ms").font(.system(size: 22, weight: .bold)).tracking(0))
                     .font(.system(size: 44, weight: .bold)).tracking(-1).monospacedDigit()
-                Text("Median \(Theme.ms(r.average?.median ?? 0)) ms · \(r.pairs.count) flashes · ±\(Theme.ms(r.frameMs)) ms at \(Int(r.fps.rounded())) fps")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("± \(Theme.ms(h.summary?.stdError ?? 0)) ms · \(h.summary?.count ?? 0) flashes" +
+                     (h.polarity == .rising ? " (on: the off ones start in pure white)" : h.polarity == .falling ? " (off: the on ones start in pure black)" : "") +
+                     " · \(Int(r.fps.rounded())) fps")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .tile()
-            figure("First light", r.first, caption: "Goggles start to change")
-            figure("Full frame", r.full, caption: "Goggles fully changed")
+            figure("Full frame", r.full, caption: r.sourceSettleMs > 2 * r.frameMs ? "Includes your screen's \(Theme.ms(r.sourceSettleMs)) ms" : "Goggles fully changed")
+            figure("Average", r.average, caption: "Of first light and full")
         }
         .fixedSize(horizontal: false, vertical: true)
 
-        FlashCloseUp(series: series, times: r.times, pair: r.pairs[i], index: i, count: r.pairs.count, selected: $selected)
+        FlashCloseUp(series: series, times: r.times, onset: r.sourceOnset(r.pairs[i]), pair: r.pairs[i], index: i, count: r.pairs.count, selected: $selected)
         FlashSpread(report: r)
         flashList(r, selected: i)
         Text(footer(r)).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
@@ -118,6 +121,7 @@ struct ResultsScreen: View {
     private func flagText(_ p: LatencyPair) -> String {
         let w = Set(p.source.warnings + p.display.warnings)
         if w.contains(.clipped) { return "Overexposed" }
+        if w.contains(.glare) { return "Glare ignored" }
         if w.contains(.unsteadyLevel) { return "Level drifted" }
         if w.contains(.lowSNR) { return "Noisy" }
         if w.contains(.slowRamp) { return "Slow change" }
@@ -127,7 +131,7 @@ struct ResultsScreen: View {
     }
 
     private func footer(_ r: LatencyReport) -> String {
-        var s = "Both figures start at the source's first light. "
+        var s = "Every figure starts at the source's first light, placed within its frame from how lit that frame was. "
         s += r.unmatchedSource == 0 ? "Every source flash found a match on the goggles." :
             "\(r.unmatchedSource) source flash\(r.unmatchedSource == 1 ? "" : "es") had no match on the goggles."
         let on = r.pairs(.rising).map(\.firstMs), off = r.pairs(.falling).map(\.firstMs)
@@ -137,6 +141,11 @@ struct ResultsScreen: View {
         if r.clippedPairs > r.pairs.count / 3 {
             s += " The video is overexposed (pure white or black) on \(r.clippedPairs) flashes: a change that starts there stays hidden" +
                 " until it leaves that limit, so those flashes read late. On the camera screen, tap the goggles to meter on them."
+        }
+        let glare = r.pairs.filter { $0.display.warnings.contains(.glare) }.count
+        if glare > 0 {
+            s += " On \(glare) flash\(glare == 1 ? "" : "es") the goggles brightened a little before their picture changed: the flash" +
+                " reflecting on them. First light skips it; shield the goggles from the flashing screen to avoid it."
         }
         if r.sourceSettleMs > 2 * r.frameMs {
             s += " Your flashing screen itself takes \(Theme.ms(r.sourceSettleMs)) ms to fully change: the full-frame and average" +

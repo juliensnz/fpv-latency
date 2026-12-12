@@ -75,6 +75,8 @@ enum DebugExport {
         object["source_edges"] = report.sourceEdges.map(edge)
         object["goggles_edges"] = report.displayEdges.map(edge)
         object["frames"] = frames
+        object["camera"] = Recordings.camera(for: video).map { ["exposure_s": $0.exposure, "iso": $0.iso] as [String: Any] } ?? NSNull()
+        object["headline"] = ["first_light_ms": summary(report.headline.summary), "polarity": report.headline.polarity?.rawValue ?? "both"] as [String: Any]
         return try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     }
 }

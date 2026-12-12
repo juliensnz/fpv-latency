@@ -38,11 +38,13 @@ final class LatencyAnalyzerTests: XCTestCase {
         XCTAssertEqual(r.unmatchedSource, 0)
         let frame = 1000 / fps
         for p in r.pairs {
-            // first light one frame into the ramp (7 late), full level at its top (7 + 3)
-            XCTAssertEqual(p.firstMs, 7 * frame, accuracy: 0.01, "\(p)")
-            XCTAssertEqual(p.fullMs, 10 * frame, accuracy: 0.01, "\(p)")
+            // The source is fully lit in its first frame: read as lit for that whole frame, it started a frame
+            // before. The goggles' first frame is a quarter of the way up: a quarter-frame before it. So first light
+            // lands between 7 and 8 frames, full level at the ramp's top 10 frames after the source's first frame.
+            XCTAssertGreaterThan(p.firstMs, 7 * frame, "\(p)")
+            XCTAssertLessThan(p.firstMs, 8 * frame, "\(p)")
+            XCTAssertEqual(p.fullMs, 11 * frame, accuracy: 0.01, "\(p)")
         }
-        XCTAssertEqual(r.average!.median, 8.5 * frame, accuracy: 0.01)
     }
 
     func testSameFrameIsZero() {
@@ -50,7 +52,9 @@ final class LatencyAnalyzerTests: XCTestCase {
         let series = BrightnessSeries(times: (0..<600).map { Double($0) / 120 }, source: src, display: src)
         let r = LatencyAnalyzer.analyze(series)
         XCTAssertFalse(r.pairs.isEmpty)
-        XCTAssertTrue(r.pairs.allSatisfy { $0.firstMs == 0 && $0.fullMs == 0 })
+        XCTAssertTrue(r.pairs.allSatisfy { abs($0.firstMs) < 1e-9 })
+        // full level: the end of the frame the change happened in, one frame after its first light
+        XCTAssertTrue(r.pairs.allSatisfy { abs($0.fullMs - 1000 / 120) < 1e-6 })
     }
 
     func testMaxLatencyRejectsFarMatches() {
@@ -92,6 +96,37 @@ final class LatencyAnalyzerTests: XCTestCase {
         XCTAssertEqual(r.pairs.count, 20, "disp \(r.displayEdges.filter { $0.anchor > 1500 && $0.anchor < 1720 }.map { "\($0.polarity.rawValue) a\($0.anchor) f\($0.first) F\($0.full) \($0.warnings)" }) src \(r.sourceEdges.filter { $0.anchor > 1500 && $0.anchor < 1720 }.map { "\($0.polarity.rawValue) a\($0.anchor) f\($0.first) F\($0.full)" })")  // one per edge, not one per stage
         XCTAssertEqual(r.first!.median, 5 * 1000 / fps, accuracy: 0.01)
         XCTAssertGreaterThan(r.sourceSettleMs, 30)         // the source's own two stages
+    }
+
+    /// A camera integrating light over a full-frame exposure, filming a step that lands anywhere within a frame:
+    /// each frame's level is the share of its exposure spent after the step.
+    static func integrated(frames: Int, fps: Double, steps: [Double], low: Double, high: Double, noise: Double, seed: UInt64) -> [Double] {
+        var n = Noise(state: seed)
+        let dt = 1 / fps
+        return (0..<frames).map { i in
+            let a = Double(i) * dt, b = a + dt   // exposure window of frame i
+            var on = 0.0                          // time lit within [a, b): steps alternate on/off
+            for (k, t) in steps.enumerated() where k % 2 == 0 {
+                let off = k + 1 < steps.count ? steps[k + 1] : .infinity
+                on += max(0, min(b, off) - max(a, t))
+            }
+            return low + (high - low) * on / dt + n.next(noise)
+        }
+    }
+
+    func testSubFrameFirstLight() {
+        // flashes at arbitrary sub-frame times, goggles 17.3 ms later: whole frames would read 16.7 or 20.8
+        let fps = 240.0, n = 2400, delay = 0.0173
+        let starts: [Double] = (0..<20).map { (k: Int) -> Double in
+            let phase = Double(k * 37 % 100) / 100 / fps   // varied sub-frame phases
+            return 0.1 + Double(k) * 0.5 + phase
+        }
+        let src = Self.integrated(frames: n, fps: fps, steps: starts, low: 20, high: 220, noise: 1, seed: 11)
+        let disp = Self.integrated(frames: n, fps: fps, steps: starts.map { $0 + delay }, low: 40, high: 160, noise: 1.5, seed: 12)
+        let r = LatencyAnalyzer.analyze(BrightnessSeries(times: (0..<n).map { Double($0) / fps }, source: src, display: disp))
+        XCTAssertEqual(r.pairs.count, 20)
+        XCTAssertEqual(r.first!.mean, delay * 1000, accuracy: 0.5)          // within half a millisecond, from 4.2 ms frames
+        XCTAssertLessThan(r.first!.max - r.first!.min, 2.0)                 // and steady flash to flash
     }
 
     func testTransitionRunsCollapseToSteepestStep() {

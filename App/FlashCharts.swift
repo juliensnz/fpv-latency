@@ -7,6 +7,8 @@ import SwiftUI
 struct FlashCloseUp: View {
     let series: BrightnessSeries
     let times: [Double]
+    /// The source's first light, within its frame: the chart's zero.
+    let onset: Double
     let pair: LatencyPair
     let index: Int
     let count: Int
@@ -60,7 +62,7 @@ struct FlashCloseUp: View {
         .card()
     }
 
-    private func ms(_ i: Int) -> Double { (times[i] - times[pair.source.first]) * 1000 }
+    private func ms(_ i: Int) -> Double { (times[i] - onset) * 1000 }
     /// Each line scaled to its own range in the window shown (0 darkest, 1 brightest), clamped: the edge's measured
     /// levels can sit inside a slow ramp, and a line must never leave the chart.
     private func norm(_ v: Double, _ window: ArraySlice<Double>) -> Double {

@@ -12,6 +12,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     private let movie = AVCaptureMovieFileOutput()
     private var device: AVCaptureDevice?
     private var relockWork: DispatchWorkItem?
+    private var exposure: (duration: Double, iso: Double)?
 
     // what the screen shows (main thread)
     var formatText = ""
@@ -94,8 +95,18 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
     private func lock() {
         guard let device, (try? device.lockForConfiguration()) != nil else { return }
         let f = device.activeFormat
-        let duration = min(max(device.exposureDuration, f.minExposureDuration), f.maxExposureDuration, device.activeVideoMinFrameDuration)
-        let iso = min(max(device.iso, f.minISO), f.maxISO)
+        // Expose for the whole frame, at the brightness auto exposure chose (ISO traded for time): no moment of a
+        // change falls between two frames, and a frame part-way through a change says how far in it began, which
+        // places first light within the frame. Too bright even at the lowest ISO: the shorter time that fits.
+        let metered = device.exposureDuration.seconds * Double(device.iso)
+        let frame = device.activeVideoMinFrameDuration
+        var duration = min(frame, f.maxExposureDuration)
+        var iso = Float(metered / duration.seconds)
+        if iso < f.minISO {
+            iso = f.minISO
+            duration = max(f.minExposureDuration, CMTime(seconds: metered / Double(f.minISO), preferredTimescale: 1_000_000))
+        }
+        iso = min(iso, f.maxISO)
         if device.isExposureModeSupported(.custom) {
             device.setExposureModeCustom(duration: duration, iso: iso, completionHandler: nil)
         } else if device.isExposureModeSupported(.locked) {
@@ -105,6 +116,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
         if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
         device.unlockForConfiguration()
         let text = "1/\(Int((1 / duration.seconds).rounded())) s · ISO \(Int(iso))"
+        exposure = (duration.seconds, Double(iso))
         DispatchQueue.main.async { self.locked = true; self.exposureText = text }
     }
 
@@ -113,6 +125,7 @@ final class CameraController: NSObject, AVCaptureFileOutputRecordingDelegate {
             if movie.isRecording { movie.stopRecording(); return }
             relockWork?.perform()  // never record while still metering
             let url = Recordings.newURL()
+            if let e = exposure { Recordings.save(CameraInfo(exposure: e.duration, iso: e.iso), for: url) }
             movie.startRecording(to: url, recordingDelegate: self)
             DispatchQueue.main.async { self.recording = true; self.recordingStart = Date() }
         }
