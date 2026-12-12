@@ -49,6 +49,98 @@ platform :ios do
     upload
   end
 
+  desc "Create the internal TestFlight group (every build) and add the team's account holder to it, no one else"
+  lane :internal_testers do
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    group = app.get_beta_groups.find { |g| g.name == "Internal" } ||
+            Spaceship::ConnectAPI.create_beta_group(  # public link fields are refused on an internal group
+              app_id: app.id, group_name: "Internal", is_internal_group: true, has_access_to_all_builds: true,
+              public_link_enabled: nil, public_link_limit: nil, public_link_limit_enabled: nil).first
+    holders = Spaceship::ConnectAPI::User.all.select { |u| u.roles.include?("ACCOUNT_HOLDER") }
+    UI.user_error!("expected one account holder, found #{holders.size}") unless holders.size == 1
+    holders.each do |u|
+      Spaceship::ConnectAPI.post_beta_tester_assignment(beta_group_ids: [group.id], attributes: {
+        email: u.username, firstName: u.first_name, lastName: u.last_name })
+      UI.success("added #{u.first_name} #{u.last_name} to #{group.name}")
+    end
+  end
+
+  desc "Read-only: OverLap's TestFlight test information (beta review contact, feedback email), to reuse here"
+  lane :overlap_beta_info do
+    overlap = Spaceship::ConnectAPI::App.find("fr.nchez.fpvtimer")
+    d = Spaceship::ConnectAPI.get_beta_app_review_detail(filter: { app: overlap.id }).first
+    l = Spaceship::ConnectAPI.get_beta_app_localizations(filter: { app: overlap.id }).to_models.map { |x| [x.locale, x.feedback_email] }
+    UI.message("contact: #{d&.contact_first_name} #{d&.contact_last_name} · phone set: #{!d&.contact_phone.to_s.empty?} · email set: #{!d&.contact_email.to_s.empty?}")
+    UI.message("feedback emails: #{l.map(&:last).uniq.compact.size} distinct, locales #{l.map(&:first).join(',')}")
+  end
+
+  desc "Public TestFlight link: a 'Public' group with a join link, the test information (contact and feedback email " \
+       "copied from OverLap's), the latest build added and sent to Beta App Review. Prints the link."
+  lane :public_beta do
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    overlap = Spaceship::ConnectAPI::App.find("fr.nchez.fpvtimer")
+    d = Spaceship::ConnectAPI.get_beta_app_review_detail(filter: { app: overlap.id }).first
+    feedback = Spaceship::ConnectAPI.get_beta_app_localizations(filter: { app: overlap.id }).to_models.first.feedback_email
+    Spaceship::ConnectAPI.patch_beta_app_review_detail(app_id: app.id, attributes: {
+      contactFirstName: d.contact_first_name, contactLastName: d.contact_last_name,
+      contactPhone: d.contact_phone, contactEmail: d.contact_email, demoAccountRequired: false,
+      notes: "No account. Point an FPV camera at a flashing screen (the app's Flasher, or juliensnz.github.io/fpv-latency " \
+             "on another device), film it and the goggles side by side, frame both regions, tap Measure."
+    })
+    desc_text = "Measure the glass-to-glass latency of your FPV video link with your iPhone's 240 fps camera. " \
+                "Film a flashing screen and your goggles side by side, frame both, tap Measure. Method by Joshua Bardwell."
+    loc = Spaceship::ConnectAPI.get_beta_app_localizations(filter: { app: app.id }).to_models.find { |x| x.locale == "en-US" }
+    attrs = { description: desc_text, feedbackEmail: feedback, privacyPolicyUrl: "https://juliensnz.github.io/fpv-latency/privacy.html" }
+    if loc
+      Spaceship::ConnectAPI.patch_beta_app_localizations(localization_id: loc.id, attributes: attrs)
+    else
+      Spaceship::ConnectAPI.post_beta_app_localizations(app_id: app.id, attributes: attrs.merge(locale: "en-US"))
+    end
+
+    group = app.get_beta_groups.find { |g| g.name == "Public" } ||
+            Spaceship::ConnectAPI.create_beta_group(app_id: app.id, group_name: "Public", is_internal_group: false,
+                                                    public_link_enabled: true, public_link_limit: 10_000,
+                                                    public_link_limit_enabled: false).first
+    build = Spaceship::ConnectAPI::Build.all(app_id: app.id, processing_states: "VALID", limit: 1).first
+    UI.user_error!("No processed build") unless build
+    build.add_beta_groups(beta_groups: [group])
+    begin
+      build.post_beta_app_review_submission
+      UI.success("build #{build.version} sent to Beta App Review")
+    rescue StandardError => e
+      UI.important("Beta App Review submission: #{e.message}")
+    end
+    group = app.get_beta_groups.find { |g| g.id == group.id }
+    UI.success("public link: #{group.public_link}")
+  end
+
+  desc "Read-only: the latest build's beta review state and the groups' testers"
+  lane :beta_status do
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    build = Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 1, includes: "betaAppReviewSubmission,buildBetaDetail").first
+    UI.message("build #{build.version}: beta review #{build.beta_app_review_submission&.beta_review_state || 'none'}, " \
+               "external #{build.build_beta_detail&.external_build_state}, internal #{build.build_beta_detail&.internal_build_state}")
+    app.get_beta_groups.each do |g|
+      testers = Spaceship::ConnectAPI.get_beta_testers(filter: { betaGroups: g.id }).to_models
+      UI.message("#{g.name}: link #{g.public_link_enabled ? g.public_link : 'off'}, #{testers.size} tester(s) #{testers.map(&:invite_type).inspect}")
+    end
+  end
+
+  desc "Read-only: the Internal group's tester invitation state; `resend:true` sends the invitation again"
+  lane :internal_invite do |options|
+    app = Spaceship::ConnectAPI::App.find(BUNDLE_ID)
+    group = app.get_beta_groups.find { |g| g.name == "Internal" }
+    resp = Spaceship::ConnectAPI.get_beta_testers(filter: { betaGroups: group.id })
+    resp.body["data"].each do |t|
+      UI.message("tester #{t['id']}: state #{t.dig('attributes', 'state')}, invite #{t.dig('attributes', 'inviteType')}")
+      next unless options[:resend]
+      body = { data: { type: "betaTesterInvitations", relationships: {
+        app: { data: { type: "apps", id: app.id } }, betaTester: { data: { type: "betaTesters", id: t["id"] } } } } }
+      Spaceship::ConnectAPI.test_flight_request_client.post("v1/betaTesterInvitations", body)
+      UI.success("invitation sent again")
+    end
+  end
+
   desc "Upload the listing texts (store/metadata) and screenshots (store/screenshots) to the editable version"
   lane :metadata do
     # a new app's first version has no review detail yet, and deliver fails reading it: create an empty one

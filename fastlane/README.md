@@ -55,6 +55,46 @@ Upload build/release/FPVLatency.ipa to TestFlight (no review); `fastlane beta` a
 
 
 
+### ios internal_testers
+
+```sh
+[bundle exec] fastlane ios internal_testers
+```
+
+Create the internal TestFlight group (every build) and add the team's account holder to it, no one else
+
+### ios overlap_beta_info
+
+```sh
+[bundle exec] fastlane ios overlap_beta_info
+```
+
+Read-only: OverLap's TestFlight test information (beta review contact, feedback email), to reuse here
+
+### ios public_beta
+
+```sh
+[bundle exec] fastlane ios public_beta
+```
+
+Public TestFlight link: a 'Public' group with a join link, the test information (contact and feedback email copied from OverLap's), the latest build added and sent to Beta App Review. Prints the link.
+
+### ios beta_status
+
+```sh
+[bundle exec] fastlane ios beta_status
+```
+
+Read-only: the latest build's beta review state and the groups' testers
+
+### ios internal_invite
+
+```sh
+[bundle exec] fastlane ios internal_invite
+```
+
+Read-only: the Internal group's tester invitation state; `resend:true` sends the invitation again
+
 ### ios metadata
 
 ```sh

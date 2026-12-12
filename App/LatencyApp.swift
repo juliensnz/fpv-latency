@@ -12,13 +12,17 @@ enum Route: Hashable {
     case results(URL)
 }
 
-/// The three steps and the two actions on the left, the recordings on the right.
+enum HomeTab { case guide, recordings }
+
+/// What it is and the actions on the left; on the right, the guide (first run) or the recordings.
 struct HomeView: View {
     @State private var path: [Route] = []
     @State private var recordings: [(url: URL, summary: RecordingSummary)] = []
     @State private var capturing = false
     @State private var flashing = false
     @State private var about = false
+    @State private var tab: HomeTab = .guide
+    @State private var shownOnce = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -38,31 +42,28 @@ struct HomeView: View {
             .onAppear(perform: reload)
         }
         .fullScreenCover(isPresented: $capturing) {
-            CaptureView { url in reload(); path = [.regions(url)] }
+            CaptureView { url in reload(); tab = .recordings; path = [.regions(url)] }
         }
         .fullScreenCover(isPresented: $flashing) { FlasherView() }
         .sheet(isPresented: $about) { AboutSheet() }
     }
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 MonoLabel("FPV Latency")
                 Spacer()
-                Button { about = true } label: { Image(systemName: "info.circle").font(.system(size: 17)).frame(width: 44, height: 28) }
+                Button { about = true } label: { Image(systemName: "info.circle").font(.system(size: 18)).frame(width: 44, height: 28) }
                     .accessibilityLabel("About and credits")
             }
             Text("How late are your goggles?").font(.system(size: 28, weight: .bold)).tracking(-0.3)
-            VStack(alignment: .leading, spacing: 8) {
-                step(1, "Point the FPV camera at a flashing screen.")
-                step(2, "Film the flash and the goggles side by side.")
-                step(3, "Frame both, then measure.")
-            }
+            Text("Glass-to-glass latency, measured with your iPhone's camera at 240 fps.")
+                .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button { about = true } label: {
-                Text("Method by Joshua Bardwell's fpv-latency-tool").font(.caption).foregroundStyle(.secondary).underline()
+                Text("Method: Joshua Bardwell's fpv-latency-tool").font(.caption).foregroundStyle(.secondary).underline()
             }
             .buttonStyle(.plain)
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
             Button { capturing = true } label: {
                 HStack(spacing: 8) {
                     ZStack { Circle().stroke(Color(.systemBackground), lineWidth: 1.6).frame(width: 17, height: 17); Circle().fill(.red).frame(width: 8, height: 8) }
@@ -70,36 +71,40 @@ struct HomeView: View {
                 }
             }
             .buttonStyle(PrimaryCapsule())
-            HStack(spacing: 8) {
-                Button { flashing = true } label: { Label("Flasher on this phone", systemImage: "rectangle.lefthalf.filled") }
-                    .buttonStyle(SecondaryCapsule())
-                ShareLink(item: Theme.flasherURL, subject: Text("FPV Latency flasher"),
-                          message: Text("Open this on the screen the FPV camera films.")) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44).background(Theme.fill, in: Circle()).foregroundStyle(.primary)
-                }
-                .accessibilityLabel("Send the flasher link to another phone")
+            ShareLink(item: Theme.flasherURL, subject: Text("FPV Latency flasher"),
+                      message: Text("Open this on the screen the FPV camera films: it flashes black and white for FPV Latency.")) {
+                Label("Send the flasher to another phone", systemImage: "square.and.arrow.up")
             }
-        }
-    }
-
-    private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)").font(.system(size: 12, weight: .bold, design: .monospaced)).frame(width: 14, alignment: .leading)
-            Text(text).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(SecondaryCapsule())
+            Button { flashing = true } label: {
+                Text("or flash this phone's screen").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).frame(height: 32)
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, -6)
         }
     }
 
     private var list: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                MonoLabel("Recordings")
+            HStack {
+                Picker("Show", selection: $tab) {
+                    Text("Guide").tag(HomeTab.guide)
+                    Text(recordings.isEmpty ? "Recordings" : "Recordings · \(recordings.count)").tag(HomeTab.recordings)
+                }
+                .pickerStyle(.segmented).fixedSize()
                 Spacer()
-                Text("Average latency").font(.caption).foregroundStyle(.secondary)
+                if tab == .recordings && !recordings.isEmpty {
+                    Text("Average latency").font(.caption).foregroundStyle(.secondary)
+                }
             }
-            .padding(.horizontal, 18).padding(.bottom, 8)
-            if recordings.isEmpty {
-                Text("Your tests show up here.").font(.callout).foregroundStyle(.secondary)
+            .padding(.horizontal, 14).padding(.bottom, 10)
+            if tab == .guide {
+                GuideView().padding(.horizontal, 14)
+                Spacer(minLength: 0)
+            } else if recordings.isEmpty {
+                Text("No recordings yet. Record a test, or follow the guide first.").font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
@@ -113,7 +118,7 @@ struct HomeView: View {
                 .listStyle(.plain).scrollContentBackground(.hidden)
             }
         }
-        .padding(.top, 16)
+        .padding(.top, 14)
         .card()
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
@@ -137,5 +142,8 @@ struct HomeView: View {
         path = measured ? [.regions(url), .results(url)] : [.regions(url)]
     }
 
-    private func reload() { recordings = Recordings.all().map { ($0, Recordings.summary($0)) } }
+    private func reload() {
+        recordings = Recordings.all().map { ($0, Recordings.summary($0)) }
+        if !shownOnce { tab = recordings.isEmpty ? .guide : .recordings; shownOnce = true }  // the guide on first run
+    }
 }
