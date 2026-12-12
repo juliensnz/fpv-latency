@@ -2,7 +2,7 @@
 
 A small iPhone app that measures the glass-to-glass latency of an FPV video link, capture included. It follows the
 method of Joshua Bardwell's [fpv-latency-tool](https://github.com/joshuabardwell/fpv-latency-tool) (a desktop app that
-analyses a slow-motion video); no code is copied from it (it has no licence), the method is reimplemented in Swift.
+analyses a slow-motion video, MIT per its `pyproject.toml`); no code is copied from it, the method is reimplemented in Swift.
 
 ## Use
 1. Show a hard black/white flash (1 Hz) to the FPV camera: an LED, a monitor, the app's **Flasher**, or the web flasher
