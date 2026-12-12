@@ -74,6 +74,26 @@ final class LatencyAnalyzerTests: XCTestCase {
         XCTAssertEqual(LatencyAnalyzer.regularized(gap), gap)
     }
 
+    func testStagedTransitionIsOneFlash() {
+        // a screen that steps halfway up, dips, then climbs to full 10 frames later (seen on a real monitor)
+        let fps = 240.0, n = 2400, period = 240
+        var n0 = Noise(state: 7), n1 = Noise(state: 8)
+        func staged(_ i: Int, delay: Int) -> Double {
+            let k = i - delay, ph = ((k % period) + period) % period
+            if k < 0 { return 20 }
+            if ph < 10 { return 130 - Double(ph) }      // first stage, sagging
+            if ph < period / 2 { return 225 }
+            let q = ph - period / 2
+            return q < 8 ? 225 - Double(q + 1) * 25 : 20 // slow fall over 8 frames
+        }
+        let src = (0..<n).map { staged($0, delay: 30) + n0.next(1) }
+        let disp = (0..<n).map { staged($0, delay: 35) + n1.next(1) }
+        let r = LatencyAnalyzer.analyze(BrightnessSeries(times: (0..<n).map { Double($0) / fps }, source: src, display: disp))
+        XCTAssertEqual(r.pairs.count, 20, "disp \(r.displayEdges.filter { $0.anchor > 1500 && $0.anchor < 1720 }.map { "\($0.polarity.rawValue) a\($0.anchor) f\($0.first) F\($0.full) \($0.warnings)" }) src \(r.sourceEdges.filter { $0.anchor > 1500 && $0.anchor < 1720 }.map { "\($0.polarity.rawValue) a\($0.anchor) f\($0.first) F\($0.full)" })")  // one per edge, not one per stage
+        XCTAssertEqual(r.first!.median, 5 * 1000 / fps, accuracy: 0.01)
+        XCTAssertGreaterThan(r.sourceSettleMs, 30)         // the source's own two stages
+    }
+
     func testTransitionRunsCollapseToSteepestStep() {
         let x: [Double] = [0, 0, 10, 40, 50, 50, 50, 20, 0, 0]
         XCTAssertEqual(Transitions.detect(x, delta: 10, polarity: .rising), [3])

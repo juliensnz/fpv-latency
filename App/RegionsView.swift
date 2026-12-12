@@ -50,6 +50,10 @@ struct RegionsView: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(radius: 14)
+            if let l = levels, [l.source, l.display].contains(where: { $0.upperBound >= 250 || $0.lowerBound <= 3 }) {
+                Text("Overexposed: the video hits pure white (or black) there, which hides the start of a change. Next time, tap the goggles on the camera screen to meter on them.")
+                    .font(.caption).foregroundStyle(Theme.warningText).fixedSize(horizontal: false, vertical: true)
+            }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             Spacer(minLength: 0)
             if let progress {
@@ -68,8 +72,9 @@ struct RegionsView: View {
             RoundedRectangle(cornerRadius: 2).fill(r.color).frame(width: 8, height: 8)
             Text(r.title)
             Spacer()
-            Text(range.map { "\(Int($0.lowerBound)) – \(Int($0.upperBound))" } ?? (regions[r] == nil ? "Not framed" : "…"))
+            Text(range.map { "\(Int($0.lowerBound)) – \(Int($0.upperBound))" } ?? (regions[r] == nil ? "Not placed" : "…"))
                 .fontWeight(.semibold).monospacedDigit()
+                .foregroundStyle(range.map { $0.upperBound >= 250 || $0.lowerBound <= 3 } == true ? Theme.warningText : .primary)
         }
         .font(.footnote)
     }

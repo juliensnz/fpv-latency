@@ -11,6 +11,8 @@ public enum EdgeWarning: String, Sendable, Codable {
     case unsteadyLevel
     /// Too few flat frames around the edge to measure its levels: the anchor is used for both ends.
     case uncharacterized
+    /// A level sits at the video's white or black limit: a change that starts there is hidden until it leaves it.
+    case clipped
 }
 
 /// One transition, measured: the first frame that leaves the old level and the first that reaches the new one.
@@ -38,25 +40,44 @@ enum EdgeCharacterizer {
     static let rampMaxFraction = 0.5
     static let tiltLimitFraction = 0.25
     static let tiltSigmaK = 2.0
+    /// Luma at or past these is the video's limit (8-bit full range): nothing beyond them is seen.
+    static let clipHigh = 250.0, clipLow = 3.0
 
     private struct Window {
-        let anchor: Int, polarity: Polarity, lo: Int, hi: Int
+        /// The first and last anchors of the transition: a screen may step in stages (a slow panel, a backlight).
+        let anchor: Int, end: Int, polarity: Polarity, lo: Int, hi: Int
         let pre: [Double], post: [Double]
         var flat: Bool { pre.count >= EdgeCharacterizer.minFlat && post.count >= EdgeCharacterizer.minFlat }
     }
 
-    /// `anchors` of both polarities for one signal. An edge whose levels step the wrong way is dropped.
-    static func characterize(_ x: [Double], anchors: [(Int, Polarity)], sigmaK: Double) -> [Edge] {
-        let sorted = anchors.sorted { $0.0 < $1.0 }
-        let windows: [Window] = sorted.indices.map { k in
-            let (a, p) = sorted[k]
-            let lo = k > 0 ? (sorted[k - 1].0 + a) / 2 + 1 : 0
-            let hi = k + 1 < sorted.count ? (a + sorted[k + 1].0) / 2 + 1 : x.count
-            let preEnd = max(lo, a - rampGuard)
+    /// `anchors` of both polarities for one signal. Anchors of the same polarity with none of the other between them
+    /// and at most `maxGroup` frames apart are one transition in stages: measured from the first one's start to the
+    /// last one's level. An edge whose levels step the wrong way is dropped.
+    static func characterize(_ x: [Double], anchors: [(Int, Polarity)], sigmaK: Double, maxGroup: Int = 0) -> [Edge] {
+        characterize(x, runs: anchors.map { (start: $0.0 - 1, anchor: $0.0, polarity: $0.1) }, sigmaK: sigmaK, maxGroup: maxGroup)
+    }
+
+    /// `runs`: each run of steps' start (the last frame still at the old level) and anchor.
+    static func characterize(_ x: [Double], runs: [(start: Int, anchor: Int, polarity: Polarity)], sigmaK: Double,
+                             maxGroup: Int = 0) -> [Edge] {
+        var groups: [(start: Int, end: Int, rampStart: Int, polarity: Polarity)] = []
+        for r in runs.sorted(by: { $0.anchor < $1.anchor }) {
+            if let last = groups.last, last.polarity == r.polarity, r.anchor - last.end <= maxGroup {
+                groups[groups.count - 1].end = r.anchor
+            } else {
+                groups.append((r.anchor, r.anchor, max(0, r.start), r.polarity))
+            }
+        }
+        let windows: [Window] = groups.indices.map { k in
+            let g = groups[k]
+            let lo = k > 0 ? (groups[k - 1].end + g.start) / 2 + 1 : 0
+            let hi = k + 1 < groups.count ? (g.end + groups[k + 1].start) / 2 + 1 : x.count
+            // the old level ends where the ramp starts, which on a slow screen is frames before the steepest step
+            let preEnd = max(lo, min(g.start - rampGuard, g.rampStart))
             let pre = Array(x[max(lo, preEnd - levelWindow)..<preEnd])
-            let postStart = min(hi, a + rampGuard + 1)
+            let postStart = min(hi, g.end + rampGuard + 1)
             let post = Array(x[postStart..<min(hi, postStart + levelWindow)])
-            return Window(anchor: a, polarity: p, lo: lo, hi: hi, pre: pre, post: post)
+            return Window(anchor: g.start, end: g.end, polarity: g.polarity, lo: lo, hi: hi, pre: pre, post: post)
         }
         // noise pooled over every flat level of the signal: a floor for the local estimates
         let residuals = windows.filter(\.flat).flatMap { w in
@@ -100,6 +121,7 @@ enum EdgeCharacterizer {
         if let f = (first..<w.hi).first(where: { reached(x[$0], fullThreshold) }) { full = f } else { warnings.append(.slowRamp) }
         first = min(first, w.anchor)
         full = max(full, w.anchor)
+        if [baseline, plateau].contains(where: { $0 >= clipHigh || $0 <= clipLow }) { warnings.append(.clipped) }
 
         if sigma > 0, amplitude / sigma < snrMin { warnings.append(.lowSNR) }
         let mid = (baseline + plateau) / 2

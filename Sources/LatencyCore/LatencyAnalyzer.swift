@@ -66,6 +66,14 @@ public struct LatencyReport: Sendable {
     public func pairs(_ p: Polarity) -> [LatencyPair] { pairs.filter { $0.polarity == p } }
     /// One frame, in milliseconds: the resolution of every figure.
     public var frameMs: Double { fps > 0 ? 1000 / fps : 0 }
+    /// How long the source itself takes from first light to its full level (median): ~0 for an LED, tens of ms for
+    /// many screens. The full-frame figure includes it.
+    public var sourceSettleMs: Double {
+        let v = pairs.filter { $0.source.characterized }.map { (times[$0.source.full] - times[$0.source.first]) * 1000 }
+        return v.isEmpty ? 0 : median(v)
+    }
+    /// Flashes whose goggle or source level sits at the video's white or black limit.
+    public var clippedPairs: Int { pairs.filter { ($0.source.warnings + $0.display.warnings).contains(.clipped) }.count }
     public var flaggedPairs: Int { pairs.filter { !$0.source.warnings.isEmpty || !$0.display.warnings.isEmpty }.count }
 }
 
@@ -77,11 +85,13 @@ public enum LatencyAnalyzer {
         let srcDelta = settings.minDelta ?? Transitions.autoDelta(src)
         let dispDelta = settings.minDelta ?? Transitions.autoDelta(disp)
 
+        // a transition in stages (some screens step, then settle) can show several steps: those within 150 ms are one
+        let maxGroup = max(2, Int((0.15 * (series.fps > 0 ? series.fps : 240)).rounded()))
         func edges(_ x: [Double], _ delta: Double) -> [Edge] {
-            let anchors = settings.polarities.flatMap { p in
-                Transitions.spaced(Transitions.detect(x, delta: delta, polarity: p), minSpacing: settings.minSpacing).map { ($0, p) }
+            let runs = settings.polarities.flatMap { p in
+                Transitions.runs(x, delta: delta, polarity: p).map { (start: $0.start, anchor: $0.anchor, polarity: p) }
             }
-            return EdgeCharacterizer.characterize(x, anchors: anchors, sigmaK: settings.sigmaK)
+            return EdgeCharacterizer.characterize(x, runs: runs, sigmaK: settings.sigmaK, maxGroup: max(maxGroup, settings.minSpacing))
         }
         let srcEdges = edges(src, srcDelta), dispEdges = edges(disp, dispDelta)
         let maxLatency = settings.maxLatency ?? autoMaxLatency(srcEdges, times: t)
@@ -92,8 +102,8 @@ public enum LatencyAnalyzer {
             let s = srcEdges.filter { $0.polarity == p }, d = dispEdges.filter { $0.polarity == p }
             var j = 0
             for e in s {
-                while j < d.count, d[j].anchor < e.anchor { j += 1 }
-                guard j < d.count, maxLatency <= 0 || t[d[j].anchor] - t[e.anchor] <= maxLatency else { unmatched += 1; continue }
+                while j < d.count, d[j].first < e.first { j += 1 }  // first light: the steepest step moves around on a ramp
+                guard j < d.count, maxLatency <= 0 || t[d[j].first] - t[e.first] <= maxLatency else { unmatched += 1; continue }
                 pairs.append(pair(e, d[j], t))
                 j += 1
             }
@@ -115,8 +125,9 @@ public enum LatencyAnalyzer {
         return t.indices.map { first + Double($0) * mean }
     }
 
-    /// Both ends measured from the source's first light, so the full figure is never below the first one. An edge
-    /// that could not be characterised falls back to the anchors.
+    /// Both ends measured from the source's first light, so the full figure is never below the first one (the
+    /// original tool's definition). A slow source screen adds its own settling time to the full figure: see
+    /// `LatencyReport.sourceSettleMs`. An edge that could not be characterised falls back to the anchors.
     static func pair(_ s: Edge, _ d: Edge, _ t: [Double]) -> LatencyPair {
         guard s.characterized, d.characterized else {
             let ms = (t[d.anchor] - t[s.anchor]) * 1000

@@ -10,22 +10,26 @@ public enum Polarity: String, Sendable, CaseIterable, Codable {
 enum Transitions {
     /// A run of consecutive steps of at least `delta` (in `polarity`'s direction) is one transition; it is placed at the
     /// frame right after the steepest step of the run (the anchor).
-    static func detect(_ x: [Double], delta: Double, polarity: Polarity) -> [Int] {
+    static func detect(_ x: [Double], delta: Double, polarity: Polarity) -> [Int] { runs(x, delta: delta, polarity: polarity).map(\.anchor) }
+
+    /// Each run's anchor, and its start: the last frame before its first step, still at the old level.
+    static func runs(_ x: [Double], delta: Double, polarity: Polarity) -> [(start: Int, anchor: Int)] {
         guard x.count > 1, delta > 0 else { return [] }
-        var anchors: [Int] = []
-        var best = -1
+        var out: [(start: Int, anchor: Int)] = []
+        var start = -1, best = -1
         var bestStep = -Double.infinity
         for i in 0..<(x.count - 1) {
             let step = (x[i + 1] - x[i]) * polarity.sign
             if step >= delta {
+                if start < 0 { start = i }
                 if best < 0 || step > bestStep { best = i; bestStep = step }
             } else if best >= 0 {
-                anchors.append(best + 1)
-                best = -1; bestStep = -.infinity
+                out.append((start, best + 1))
+                start = -1; best = -1; bestStep = -.infinity
             }
         }
-        if best >= 0 { anchors.append(best + 1) }
-        return anchors
+        if best >= 0 { out.append((start, best + 1)) }
+        return out
     }
 
     /// Keeps a frame only if it is at least `minSpacing` frames after the last one kept.

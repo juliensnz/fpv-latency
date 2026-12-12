@@ -117,6 +117,7 @@ struct ResultsScreen: View {
 
     private func flagText(_ p: LatencyPair) -> String {
         let w = Set(p.source.warnings + p.display.warnings)
+        if w.contains(.clipped) { return "Overexposed" }
         if w.contains(.unsteadyLevel) { return "Level drifted" }
         if w.contains(.lowSNR) { return "Noisy" }
         if w.contains(.slowRamp) { return "Slow change" }
@@ -129,6 +130,18 @@ struct ResultsScreen: View {
         var s = "Both figures start at the source's first light. "
         s += r.unmatchedSource == 0 ? "Every source flash found a match on the goggles." :
             "\(r.unmatchedSource) source flash\(r.unmatchedSource == 1 ? "" : "es") had no match on the goggles."
+        let on = r.pairs(.rising).map(\.firstMs), off = r.pairs(.falling).map(\.firstMs)
+        if let a = LatencySummaryMedian.of(on), let b = LatencySummaryMedian.of(off), abs(a - b) > 2 * r.frameMs {
+            s += " First light: \(Theme.ms(a)) ms on \"on\" flashes, \(Theme.ms(b)) ms on \"off\" ones."
+        }
+        if r.clippedPairs > r.pairs.count / 3 {
+            s += " The video is overexposed (pure white or black) on \(r.clippedPairs) flashes: a change that starts there stays hidden" +
+                " until it leaves that limit, so those flashes read late. On the camera screen, tap the goggles to meter on them."
+        }
+        if r.sourceSettleMs > 2 * r.frameMs {
+            s += " Your flashing screen itself takes \(Theme.ms(r.sourceSettleMs)) ms to fully change: the full-frame and average" +
+                " figures include that, first light doesn't."
+        }
         if let skew = skew(r) {
             s += " The goggles sit \(Int((skew.offset * 100).rounded()))% of the picture \(skew.lower ? "lower" : "higher") than the source:" +
                 " the camera reads rows top to bottom, so each figure may be up to \(Theme.ms(skew.ms)) ms \(skew.lower ? "high" : "low")."
@@ -137,6 +150,14 @@ struct ResultsScreen: View {
             s += r.flaggedPairs == 1 ? " One flash is flagged: check it on the chart." : " \(r.flaggedPairs) flashes are flagged: check them on the chart."
         }
         return s
+    }
+}
+
+enum LatencySummaryMedian {
+    static func of(_ v: [Double]) -> Double? {
+        guard !v.isEmpty else { return nil }
+        let s = v.sorted(), n = s.count
+        return n % 2 == 1 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
     }
 }
 
