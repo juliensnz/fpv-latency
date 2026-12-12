@@ -22,7 +22,7 @@ struct FlasherView: View {
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44).background(Theme.fill, in: Circle()) }
                     .accessibilityLabel("Close")
                 ShareLink(item: Theme.flasherURL) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44).background(Theme.fill, in: Circle()) }
-                    .accessibilityLabel("Send the flasher link to another phone")
+                    .accessibilityLabel("Send the flasher to my computer")
                 MonoLabel("Every \(period.formatted()) s · tap to change", color: Color(.systemGray))
             }
             .buttonStyle(.plain)

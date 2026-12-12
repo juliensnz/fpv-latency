@@ -73,7 +73,7 @@ struct HomeView: View {
             .buttonStyle(PrimaryCapsule())
             ShareLink(item: Theme.flasherURL, subject: Text("FPV Latency flasher"),
                       message: Text("Open this on the screen the FPV camera films: it flashes black and white for FPV Latency.")) {
-                Label("Send the flasher to another phone", systemImage: "square.and.arrow.up")
+                Label("Send the flasher to my computer", systemImage: "square.and.arrow.up")
             }
             .buttonStyle(SecondaryCapsule())
             Button { flashing = true } label: {

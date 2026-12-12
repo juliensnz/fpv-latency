@@ -1,7 +1,7 @@
 How late are your goggles? FPV Latency measures the glass-to-glass delay of your FPV video link: from the moment light hits your camera to the moment it shows in your goggles.
 
 HOW IT WORKS
-1. Point your FPV camera at a flashing screen: the app's Flasher on a second phone, the web flasher on any screen, a monitor or an LED.
+1. Point your FPV camera at a flashing screen: the web flasher on your computer (the app sends you the link), the app's own Flasher on a second phone, a monitor or an LED.
 2. Film the flash and your goggles side by side with your iPhone. The app picks the camera's highest frame rate (240 fps on recent iPhones) and locks exposure, focus and white balance, so the picture never changes on its own.
 3. Frame the flashing screen and one goggle screen, then tap Measure.
 

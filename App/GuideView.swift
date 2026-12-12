@@ -4,7 +4,7 @@ import SwiftUI
 struct GuideView: View {
     private let steps: [(icon: String, title: String, text: String)] = [
         ("rectangle.lefthalf.filled", "Flash a screen",
-         "Send the flasher to a second phone, or use a monitor or an LED. Aim the FPV camera at it."),
+         "Send the flasher to your computer, or use a monitor or an LED. Aim the FPV camera at it."),
         ("visionpro", "Goggles beside it",
          "Put the goggles next to the flash, side by side, not stacked, both facing your iPhone."),
         ("record.circle", "Record 10+ flashes",
