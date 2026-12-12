@@ -13,7 +13,7 @@ struct FlashCloseUp: View {
     @Binding var selected: Int
 
     var body: some View {
-        let lo = max(0, pair.source.first - 3), hi = min(series.count - 1, max(pair.display.full, pair.display.anchor) + 6)
+        let lo = max(0, pair.source.first - 6), hi = min(series.count - 1, max(pair.display.full, pair.display.anchor) + 14)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text("Flash \(index + 1) of \(count) · \(pair.polarity == .rising ? "on" : "off")").font(.headline)
@@ -35,9 +35,9 @@ struct FlashCloseUp: View {
                 RuleMark(x: .value("ms", pair.firstMs)).foregroundStyle(Theme.goggles).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 RuleMark(x: .value("ms", pair.fullMs)).foregroundStyle(Theme.goggles)
                 ForEach(lo...hi, id: \.self) { i in
-                    LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.source[i], pair.source)), series: .value("Region", "Source"))
+                    LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.source[i], series.source[lo...hi])), series: .value("Region", "Source"))
                         .foregroundStyle(Theme.source).interpolationMethod(.stepEnd).lineStyle(StrokeStyle(lineWidth: 2.5))
-                    LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.display[i], pair.display)), series: .value("Region", "Goggles"))
+                    LineMark(x: .value("ms", ms(i)), y: .value("Level", norm(series.display[i], series.display[lo...hi])), series: .value("Region", "Goggles"))
                         .foregroundStyle(Theme.goggles).interpolationMethod(.stepEnd).lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
@@ -49,6 +49,7 @@ struct FlashCloseUp: View {
                 Text("ms after the source's first light · one step = one frame").font(.caption2)
             }
             .frame(height: 220)
+            .clipped()
             HStack(spacing: 16) {
                 legend("Source", Theme.source)
                 legend("Goggles", Theme.goggles)
@@ -60,9 +61,11 @@ struct FlashCloseUp: View {
     }
 
     private func ms(_ i: Int) -> Double { (times[i] - times[pair.source.first]) * 1000 }
-    private func norm(_ v: Double, _ e: LatencyCore.Edge) -> Double {
-        let lo = min(e.baseline, e.plateau), hi = max(e.baseline, e.plateau)
-        return hi > lo ? (v - lo) / (hi - lo) : 0
+    /// Each line scaled to its own range in the window shown (0 darkest, 1 brightest), clamped: the edge's measured
+    /// levels can sit inside a slow ramp, and a line must never leave the chart.
+    private func norm(_ v: Double, _ window: ArraySlice<Double>) -> Double {
+        guard let lo = window.min(), let hi = window.max(), hi > lo else { return 0 }
+        return min(1, max(0, (v - lo) / (hi - lo)))
     }
     private func bar(_ text: String) -> some View {
         Text(text.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).lineLimit(1).fixedSize()
