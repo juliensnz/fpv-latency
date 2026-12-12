@@ -51,6 +51,16 @@ platform :ios do
 
   desc "Upload the listing texts (store/metadata) and screenshots (store/screenshots) to the editable version"
   lane :metadata do
+    # a new app's first version has no review detail yet, and deliver fails reading it: create an empty one
+    version = Spaceship::ConnectAPI::App.find(BUNDLE_ID).get_edit_app_store_version
+    begin
+      version.fetch_app_store_review_detail
+    rescue StandardError
+      version.create_app_store_review_detail(attributes: {
+        notes: "Measures FPV video latency from a 240 fps recording of a flashing screen and goggles. No account. " \
+               "The camera screen needs a real device; the simulator-free path is opening a recording from Files."
+      })
+    end
     deliver(metadata_path: "store/metadata", screenshots_path: "store/screenshots", overwrite_screenshots: true,
             skip_binary_upload: true, force: true, submit_for_review: false, precheck_include_in_app_purchases: false)
   end

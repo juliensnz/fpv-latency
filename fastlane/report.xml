@@ -5,22 +5,17 @@
     
     
       
-      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.00025">
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000233">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="1: app_store_connect_api_key" time="0.002114">
+      <testcase classname="fastlane.lanes" name="1: app_store_connect_api_key" time="0.001995">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="2: cd .. &amp;&amp; xcodegen generate --spec project.yml --quiet" time="0.042437">
-        
-      </testcase>
-    
-      
-      <testcase classname="fastlane.lanes" name="3: build_app" time="34.195784">
+      <testcase classname="fastlane.lanes" name="2: deliver" time="34.955937">
         
       </testcase>
     

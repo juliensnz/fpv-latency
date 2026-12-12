@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#000000">
 <title>FPV Latency flasher</title>
 <meta name="description" content="A hard black/white flash for measuring FPV video latency with the FPV Latency app.">
+<!-- Safari's banner: "Open" when the app is installed, "Get" once it is on the App Store, nothing before -->
+<meta name="apple-itunes-app" content="app-id=6846366615">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; }
   body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; cursor: pointer; }
@@ -26,7 +28,11 @@
     #intro p { color: rgba(235,235,245,.7); }
     #intro .k { color: rgba(235,235,245,.6); }
     #intro button { background: #fff; color: #000; }
+    #intro a.store { background: rgba(118,118,128,.24); color: #fff; }
   }
+  #intro a.store { display: none; height: 44px; border-radius: 999px; background: rgba(118,118,128,.12); color: #000;
+                   font: 600 15px/44px -apple-system, system-ui, sans-serif; text-align: center; text-decoration: none; }
+  #intro a.store.live { display: block; }
 </style>
 </head>
 <body>
@@ -38,8 +44,19 @@
     <h1>Point the FPV camera at this screen</h1>
     <p>It flashes black and white, once a second. Film it and your goggles side by side with the FPV Latency app, at full brightness. Tap to change the period: 1, 0.5 or 2 seconds.</p>
     <button id="start" type="button">Start flashing</button>
+    <a class="store" id="store" href="https://apps.apple.com/app/id6846366615">Get FPV Latency on the App Store</a>
   </div>
 </section>
+<script>
+  // The App Store link shows only once the app is live: Apple's lookup returns it then (JSONP, no CORS needed).
+  function storeLookup(r) {
+    if (r && r.resultCount > 0) {
+      const a = document.getElementById('store');
+      if (a) { a.href = r.results[0].trackViewUrl || a.href; a.classList.add('live'); }
+    }
+  }
+</script>
+<script src="https://itunes.apple.com/lookup?id=6846366615&callback=storeLookup" async></script>
 <script>
   const periods = [1, 0.5, 2];
   let i = 0, t0 = 0, white = null, lock = null, hideTimer = 0, running = false;
@@ -62,6 +79,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
 
+  document.getElementById('store').addEventListener('click', (e) => e.stopPropagation());
   document.getElementById('start').addEventListener('click', (e) => {
     e.stopPropagation();
     document.getElementById('intro').remove();
