@@ -18,6 +18,8 @@ leave their old level), **full frame** (first frame at the new level) and their 
 (4.2 ms at 240 fps). Times come from the frames' timestamps, not the container's frame rate.
 
 ## How it measures (`Sources/LatencyCore`)
+The method, its definitions and the lessons from real recordings are in `METHOD.md`.
+
 - `BrightnessReader`: mean luma of each region per frame (one AVAssetReader pass).
 - `Transitions`: steps of at least `delta` between frames (default 10 % of the signal's range, at least 5); a run of
   steps becomes one transition at its steepest step.

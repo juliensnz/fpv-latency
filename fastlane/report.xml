@@ -5,37 +5,37 @@
     
     
       
-      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000246">
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000247">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="1: app_store_connect_api_key" time="0.002708">
+      <testcase classname="fastlane.lanes" name="1: app_store_connect_api_key" time="0.002686">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="2: Switch to ios archive lane" time="0.000108">
+      <testcase classname="fastlane.lanes" name="2: Switch to ios archive lane" time="0.000107">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="3: cd .. &amp;&amp; xcodegen generate --spec project.yml --quiet" time="0.044201">
+      <testcase classname="fastlane.lanes" name="3: cd .. &amp;&amp; xcodegen generate --spec project.yml --quiet" time="0.044829">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="4: build_app" time="36.301454">
+      <testcase classname="fastlane.lanes" name="4: build_app" time="40.014338">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="5: Switch to ios upload lane" time="0.000109">
+      <testcase classname="fastlane.lanes" name="5: Switch to ios upload lane" time="0.000106">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="6: upload_to_testflight" time="100.967255">
+      <testcase classname="fastlane.lanes" name="6: upload_to_testflight" time="92.759027">
         
       </testcase>
     
